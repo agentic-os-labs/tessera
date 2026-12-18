@@ -62,23 +62,33 @@ remote network/auth failures live, and PTC combined with remote mode.
 | Path | Purpose |
 |---|---|
 | [`packages/dsh/package.json`](../../packages/dsh/package.json) | `@agenticos/tessera-dsh`, `private`, ESM, `dsh.bundle.patch`, `engines.dsh: ^0.3.0-rc.3`; core and client are `workspace:*` **devDependencies** only (bundled at build time) |
-| [`packages/dsh/cordis.patch.yml`](../../packages/dsh/cordis.patch.yml) | Bundle row `tessera-dsh-probe`, config `captureArguments/observeOuter/observeResult`; commented optional `remoteUrl`/`remoteToken` |
+| [`packages/dsh/cordis.patch.yml`](../../packages/dsh/cordis.patch.yml) | Bundle row `tessera-dsh-probe`; defaults `captureArguments/observeOuter/observeResult`; commented optional `injectResumeNote`, `resumeNoteText`, `replaceLargeResults`, `replaceMinChars`, `replacePreviewChars`, `replaceToolNames`, `execToolEnabled`, `remoteTimeoutMs`, `remoteUrl`, `remoteToken` (matches the current file) |
 | [`packages/dsh/tsconfig.json`](../../packages/dsh/tsconfig.json) | Typecheck config for src + tests |
 | [`packages/dsh/scripts/build.mjs`](../../packages/dsh/scripts/build.mjs) | esbuild build + self-contained bundle checks |
-| [`packages/dsh/src/index.ts`](../../packages/dsh/src/index.ts) | `apply`, config resolution, tool registration, five hook registrations, observations |
-| [`packages/dsh/src/tools.ts`](../../packages/dsh/src/tools.ts) | `tessera_probe` and `tessera_probe_report` definitions, schemas, renderers, report summaries |
-| [`packages/dsh/src/core-bridge.ts`](../../packages/dsh/src/core-bridge.ts) | Imports `createInMemoryTessera` + version symbols from `@agenticos/tessera-core` and `createRemoteTessera` from `@agenticos/tessera-client`; selects local or remote `Tessera` and runs real `ingest` + `search` |
-| [`packages/dsh/src/content.ts`](../../packages/dsh/src/content.ts) | Content block shape stats, spill-notice detection, safe previews |
+| [`packages/dsh/src/index.ts`](../../packages/dsh/src/index.ts) | `apply`, config resolution (state dir, timeout, injection/replacement gate), execution decision, tool registration, five hook registrations, observations |
+| [`packages/dsh/src/tools.ts`](../../packages/dsh/src/tools.ts) | `tessera_probe` and `tessera_probe_report` definitions, schemas, renderers, report summaries (spill, injections, replacements, schema costs, execution decision), typed error fields |
+| [`packages/dsh/src/core-bridge.ts`](../../packages/dsh/src/core-bridge.ts) | Imports `createInMemoryTessera` + version symbols from `@agenticos/tessera-core` and `createRemoteTessera` from `@agenticos/tessera-client`; selects local or remote `Tessera`; `exercise` (ingest+search), `captureText` (ingest+read-back verify with typed recovery fields), `coreErrorFields`; remote timeout wired |
+| [`packages/dsh/src/replace.ts`](../../packages/dsh/src/replace.ts) | P-03 post-execute content replacement: threshold/allowlist checks, strictly bounded `[Tessera artifact]` pointer, fail-open, per-call idempotence (non-empty callId only) |
+| [`packages/dsh/src/resume-note.ts`](../../packages/dsh/src/resume-note.ts) | P-02 bounded frozen user-role notice message construction for `Agent.inject` |
+| [`packages/dsh/src/schema-cost.ts`](../../packages/dsh/src/schema-cost.ts) | P-06 projected schema cost measurement (`chars`/UTF-8 `bytes`/`ceil(bytes/4)`) |
+| [`packages/dsh/src/content.ts`](../../packages/dsh/src/content.ts) | Content block shape stats, spill-notice detection, safe previews/truncation, `errorText` |
 | [`packages/dsh/src/observe.ts`](../../packages/dsh/src/observe.ts) | In-memory ring + best-effort JSONL append |
-| [`packages/dsh/src/types.ts`](../../packages/dsh/src/types.ts) | Local structural types for DSH 0.3.0-rc.3 (no `@deepseek-ai/*` build dependency) |
-| [`packages/dsh/tests/plugin.test.ts`](../../packages/dsh/tests/plugin.test.ts) | 17 fake-context unit tests (13 local/hook + 4 remote-mode/config) for the rc.3 baseline; the follow-up lane adds `tests/followup.test.ts` (21) and `tests/schema-cost.test.ts` (4) for **42 total** |
-| [`packages/dsh/scripts/mock-llm-server.mjs`](../../packages/dsh/scripts/mock-llm-server.mjs) | Local OpenAI-compatible mock LLM used for the live runs (no external requests) |
+| [`packages/dsh/src/types.ts`](../../packages/dsh/src/types.ts) | Local structural types for the DSH 0.3.0 line (verified against current 0.3.0-rc.4; original live evidence on rc.3; no `@deepseek-ai/*` build dependency) |
+| [`packages/dsh/tests/plugin.test.ts`](../../packages/dsh/tests/plugin.test.ts) | 17 fake-context unit tests (13 local/hook + 4 remote-mode/config) for the rc.3 baseline |
+| [`packages/dsh/tests/followup.test.ts`](../../packages/dsh/tests/followup.test.ts) | 21 fake-context tests for P-02…P-07 (injection, replacement, execution decision, state dir, schema cost, remote edges) |
+| [`packages/dsh/tests/schema-cost.test.ts`](../../packages/dsh/tests/schema-cost.test.ts) | 4 unit tests for schema estimation, UTF-8 bytes, and totals |
+| [`packages/dsh/tests/review-fixes.test.ts`](../../packages/dsh/tests/review-fixes.test.ts) | 8 review-fix regression tests (allowlist semantics, pointer bound, multi-block counts, empty-callId dedupe, read-back recovery, remote timeout) |
+| [`packages/dsh/tests/package.test.ts`](../../packages/dsh/tests/package.test.ts) | 2 manifest guards (`engines.dsh === '^0.3.0-rc.3'`, private ESM, no runtime deps) |
+| [`packages/dsh/scripts/mock-llm-server.mjs`](../../packages/dsh/scripts/mock-llm-server.mjs) | Local OpenAI-compatible mock LLM used for the live runs (no external requests); logs tools, bounded `userMessageTexts`, and actual request tool-schema bytes |
 | [`packages/dsh/README.md`](../../packages/dsh/README.md) | Usage, config, persistence, limits |
-| [`docs/probe/evidence/`](./evidence/) | Captured observations, mock request logs, durable session-event extract, patches/plan, live report output |
+| [`docs/probe/evidence/`](./evidence/) | Captured observations, mock request logs, durable session-event extract, patches/plan, live report output, `lane-followup-gates.txt`, follow-up configs |
 
-Build output: `packages/dsh/lib/index.js` (81,686 bytes after remote-mode
-support in the rc.3 baseline; the follow-up lane's build is **105,448 bytes**
-with the new modules and report schema; `lib/` is git-ignored and generated).
+**Tests:** **52 tests across 5 files** — `plugin` 17 (rc.3 baseline) + `followup` 21 + `schema-cost` 4 + `review-fixes` 8 + `package` 2.
+
+Build output: `packages/dsh/lib/index.js` — **107,855 bytes** on the current
+lane (the rc.3 baseline built 81,686 bytes after remote-mode support; the
+current build includes the P-02/P-03/P-06 modules and the expanded report
+schema; `lib/` is git-ignored and generated).
 The build log reports these bundled modules:
 
 ```text
