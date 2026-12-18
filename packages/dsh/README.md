@@ -14,6 +14,14 @@ DSH's own compatibility evaluator
 narrow range was verified against that rule and by `dsh plugin add` on
 0.3.0-rc.4. There is no back-support to the 0.1/0.2 lines.
 
+**Live verification (2026-12-18):** W-P01…W-P07 all passed on DSH 0.3.0-rc.4
+from merged `main` `ddc2875` (isolated `%TEMP%` `DSH_HOME`, mock LLM only,
+loopback service): rc.4 baseline, resume-note injection, remote + PTC
+replacement, execution-tool refusal, DSH state path, schema-cost delta, and
+remote failure edges. Raw evidence:
+[`docs/probe/evidence/followup-rc4/`](../../docs/probe/evidence/followup-rc4/README.md).
+The original rc.3 runs are recorded in `docs/probe/dsh-probe-findings.md`.
+
 This is a disposable Phase 0 probe fixture. It intentionally ships no
 locale, icon, or detail-document resources (the host-plugin display metadata
 checklist allows that for a test fixture), so it is not intended as a
@@ -233,8 +241,11 @@ $patch = (Resolve-Path .\docs\probe\evidence\configs\mock-profile.patch.yml).Pat
 dsh --profile probe --patch $patch --json "Call tessera_probe and tessera_probe_report."
 ```
 
-The live remote run and direct service verification are recorded in
-`docs/probe/dsh-probe-findings.md` and `docs/probe/evidence/remote-run-*`.
+The original live remote run and direct service verification are recorded in
+`docs/probe/dsh-probe-findings.md` and `docs/probe/evidence/remote-run-*`; the
+rc.4 follow-up remote walks (W-P01 remote, W-P03 remote replacement, W-P07
+PTC+remote / wrong token / unreachable) are in
+[`docs/probe/evidence/followup-rc4/`](../../docs/probe/evidence/followup-rc4/README.md).
 
 ## Configuration
 
@@ -282,13 +293,15 @@ the in-memory ring plus the persisted file's line count; `fileLines` and
 The probe recognizes the DSH spill notice text convention (from
 `@deepseek-ai/dsh-spill-policy/src/notice.ts`), e.g.
 `(Omitted 10308 bytes. Full formatted result stored at: <locator>. <hint>)`.
-It is a text heuristic, not proof of origin. In the live rc.3 runs (and the
-coordinator's rc.4 baseline recheck), the post-execute observers saw the raw
-60,000-character content (`firstTextHasSpillNotice: false`), while
-`tools/result` and the next model request saw the bounded 49,932-character
-content (spill notice true). The spill policy is prepended before this bundle
-and bounds after calling `next()`; this bundle's own `{ prepend: true }`
-listeners sit inside it. See the findings document for the exact evidence.
+It is a text heuristic, not proof of origin. In the live rc.3 runs and the
+coordinator's rc.4 walks (W-P01, W-P03), the post-execute observers saw the raw
+60,000-character content (`firstTextHasSpillNotice: false`), while with
+replacement off `tools/result` and the next model request saw the bounded
+49,932-character content (spill notice true); with replacement on (W-P03) the
+995-char pointer reached the model with no spill. The spill policy is prepended
+before this bundle and bounds after calling `next()`; this bundle's own
+`{ prepend: true }` listeners sit inside it. See the findings document for the
+exact evidence.
 
 ## Result replacement (P-03)
 
@@ -349,10 +362,11 @@ creation, which is the intended resume-note behavior; there is no
 persistence-backed dedupe in Phase 0. The observation records `agentId`,
 `source`, `injected`, `injectAttempted`, `injectFailure`, `injectDuplicate`,
 `injectNoteChars`, and `injectNoteSource`. Default is off
-(`injectFailure: 'disabled'`). For the live walk, `scripts/mock-llm-server.mjs`
-records bounded `userMessageTexts` previews (first 320 chars per user message,
-never the Authorization header/token) so the coordinator can assert the note
-reached the model in both the startup and resume requests.
+(`injectFailure: 'disabled'`). `scripts/mock-llm-server.mjs` records bounded
+`userMessageTexts` previews (first 320 chars per user message, never the
+Authorization header/token); W-P02 used that to confirm the note reached the
+model in both the startup (request 1) and resume (request 3) requests, absent
+from the baseline.
 
 ## Execution/sandbox decision (P-04)
 
@@ -434,39 +448,59 @@ Total: **52 tests across 5 files**.
 
 ## Known limits / not verified
 
-- The original live evidence was collected on DSH 0.3.0-rc.3; the running
-  harness is now 0.3.0-rc.4. The coordinator re-checked the rc.4 baseline
-  (native/PTC/remote exit 0, same 60,000 → 49,932 behavior); the full RC.4
-  walk and the P-01…P-07 live walks are coordinator-owned and still owed as of
-  this lane's commit.
+- **Live walks:** P-01…P-07 were live-walked on DSH 0.3.0-rc.4 from merged
+  `main` `ddc2875` — W-P01…W-P07 all PASS
+  ([`followup-rc4/`](../../docs/probe/evidence/followup-rc4/README.md)). The
+  original baseline live evidence was collected on DSH 0.3.0-rc.3.
+- **Hosted deployment (`OPS-01`):** not done; owner-only provider/credential
+  decision. The only open Gate G0 item.
 - Resume-note dedupe is per plugin instance/process only; cross-process
   duplicates are not prevented (each new `dsh` process injects once on its
-  agent creation). No persistence-backed dedupe exists in Phase 0.
+  agent creation; W-P02 observed startup and resume each inject once). No
+  persistence-backed dedupe exists in Phase 0.
 - `remoteTimeoutMs` bounds each remote request, not a whole operation:
   worst-case stall is about 2× `remoteTimeoutMs` (ingest + search for the tool;
   ingest + read-back `get` for replacement). The default 5000 ms bounds those
   two-request paths to about 10 s; the client's 30 s default is not used.
-- PTC nested replacement is fake-context verified for value preservation; the
-  durable `tool/ptc-dispatch` log copy / `inspect()` change and the PTC+
-  replacement live variant (W-P03) remain owed.
+  W-P07's unreachable run failed immediately (`Tessera service is unreachable
+  ... fetch failed`; ~4 ms between `tool/execute` enter/exit, `UNAVAILABLE`,
+  retryable), so the 5,000 ms timeout path was **not exercised live** (the
+  whole `dsh` invocation wall time was ~5,034 ms, not the tool call). A
+  black-holed (accept-but-never-respond) endpoint was not live-run;
+  hanging-ingest/read-back timeout paths are unit-tested.
+- PTC nested replacement was live-confirmed in W-P03: `isPtc:true`, pointer
+  974, the durable `tool/ptc-dispatch` log copy and inspect output carry the
+  pointer, and the outer `run_code` was not replaced by the probe. The
+  program's canonical `value` preservation is source-confirmed only; the live
+  walk does not independently read `value`. The local-mode PTC artifact is
+  gone after process exit (Phase 0 in-memory store).
 - No real LLM provider was called; live runs used the local mock server.
   Real-provider streaming/replay compatibility is unverified.
 - Remote mode was live-confirmed only against the local Phase 0 service
-  (`node packages/service/lib/cli.js`, in-memory backend, shared test token)
-  on rc.3. Network/TLS/production auth, PTC + remote combined, and live
-  wrong-token/unreachable paths are implemented and unit-tested against the
-  real client, but live walks remain owed (W-P07).
+  (`node packages/service/lib/cli.js`, in-memory backend, shared test token):
+  rc.3 baseline plus W-P01 remote, W-P03 remote replacement, and W-P07
+  PTC+remote, wrong-token (`FORBIDDEN`, non-retryable) and immediate
+  unreachable (`fetch failed`; `UNAVAILABLE`, retryable, ~4 ms tool call) on
+  rc.4. Network/TLS/production auth and any hosted deployment remain
+  unverified.
 - `clear` and `compact` are in DSH's `SessionStartSource` union, but no live
   creation path in the installed 0.3.0-rc.4 packages was found that emits them
-  (the running paths emit `startup`/`resume`). The listener handles all four
-  and fake-context tests cover all four; live evidence for `clear`/`compact`
-  is not obtainable from the headless profile and remains unproved.
+  (the running paths emit `startup`/`resume`, both live-confirmed in W-P02).
+  The listener handles all four and fake-context tests cover all four; live
+  evidence for `clear`/`compact` is not obtainable from the headless profile
+  and remains unproved.
 - The probe cannot observe the post-spill `post-execute` or
   `ptc-dispatch-log` decision because spill policy runs outside it; it
   observes the final result via `tools/result`. Replacement returns a small
-  pointer, so it is not re-bounded by spill; explicit live spill interaction
-  proof is W-P03.
+  pointer, so it is not re-bounded by spill (W-P03: the 995-char pointer
+  reached the model with no spill notice).
 - Execution/sandbox (`ctx_execute`) is intentionally not implemented; the
-  evidence for that decision is source-read only (see findings P-04).
-- Only the local-host default is used; execution-host (`host: 'bound'` /
-  explicit host) behavior is unverified.
+  evidence for that decision is source-read only (see findings P-04). No
+  confined runner exists; partial Windows ACL enforcement, approval/deny and
+  non-local execution hosts (`host: 'bound'` / explicit host) are unverified,
+  and approval/deny pre-execute outcomes were not probed live.
+- The Phase 0 in-memory core loses artifacts on process exit; local-mode
+  post-exit recovery is not available (remote mode was used for recovery
+  proof in W-P03).
+- Schema token counts are `ceil(bytes/4)` estimates, not exact tokenizer
+  counts (W-P06).

@@ -110,21 +110,11 @@ DSH-specific concerns remain in `@agenticos/tessera-dsh`:
 - execution through a confined host runner;
 - plugin configuration and packaging.
 
-**Phase 0 follow-up status (probe-followup lane, 2026-12-18):** the probe now
-implements config-gated real `post-execute` content replacement (default
-listener; ingest → read-back verify → bounded pointer; fail-open; never
-`value`; cooperates with an enclosing spill policy), config-gated bounded
-`Agent.inject` resume notes on `agent/created` (deduplicated per agent id within
-one plugin instance/process; cross-process duplicates are not prevented;
-failure-isolated), typed remote failure recording, a short per-request remote
-timeout (`remoteTimeoutMs`, default 5000 ms), and a default observation
-state path under `<DSH_HOME>/state/tessera-dsh-probe` mirroring
-`@deepseek-ai/dsh-home-paths`. These are fake-context/unit/typecheck verified;
-live walks are owed to the coordinator. The probe stays on the DSH 0.3.0 line
-(`engines.dsh: ^0.3.0-rc.3`; current runtime 0.3.0-rc.4) with no 0.1/0.2
-back-support.
+**Phase 0 follow-up status (probe-followup lane + coordinator walks, 2026-12-18):** the probe implements config-gated real `post-execute` content replacement (default listener; ingest → read-back verify → bounded pointer; fail-open; never `value`; cooperates with an enclosing spill policy), config-gated bounded `Agent.inject` resume notes on `agent/created` (deduplicated per agent id within one plugin instance/process; cross-process duplicates are not prevented; failure-isolated), typed remote failure recording, a short per-request remote timeout (`remoteTimeoutMs`, default 5000 ms), and a default observation state path under `<DSH_HOME>/state/tessera-dsh-probe` mirroring `@deepseek-ai/dsh-home-paths`. These were implemented and fake-context/unit/typecheck verified in the lane, then **live-verified by coordinator walks W-P01…W-P07 from merged `main` `ddc2875` on DSH 0.3.0-rc.4** — all seven PASS (raw evidence: [`followup-rc4/`](./probe/evidence/followup-rc4/README.md); walk summaries `docs/2026-12-18/WALKS.md` + `WALK-P01.md`…`WALK-P07.md` in the Agentic OS docs). The probe stays on the DSH 0.3.0 line (`engines.dsh: ^0.3.0-rc.3`; current runtime 0.3.0-rc.4) with no 0.1/0.2 back-support.
 
-Phase 0 probe details and live findings are in `docs/probe/` and the Agentic OS precheck note (`2026-12-18-dsh-feasibility-precheck.md`).
+**Live-confirmed vs remaining limits:** replacement returns a 995-char pointer with the original recoverable (W-P03); PTC nested replacement is `isPtc:true`, pointer 974, durable dispatch/inspect pointer, outer `run_code` not replaced (W-P03); resume notes reach the model on startup and resume (W-P02); execution stays disabled and `execToolEnabled:true` is refused in the normal negative run (W-P04); state default and schema cost are as designed (W-P05/W-P06); remote PTC/auth/network edges are typed (W-P07 — the unreachable case failed immediately with `fetch failed`, so the 5,000 ms `remoteTimeoutMs` timeout path was not exercised live). Remaining: hosted cloud deployment (`OPS-01`, owner-only), real LLM provider never called (mock only), `clear`/`compact` have no emitting path in installed rc.4, cross-process resume-note dedupe is not implemented, no confined `ctx_execute` runner, PTC program canonical `value` is source-confirmed only, approval/deny not probed live, and the Phase 0 in-memory store loses artifacts on process exit.
+
+Phase 0 probe details and live findings are in `docs/probe/` (follow-up walks: [`probe/evidence/followup-rc4/`](./probe/evidence/followup-rc4/README.md)) and the Agentic OS precheck note (`2026-12-18-dsh-feasibility-precheck.md`).
 
 ## 5. Phase 0 reference implementation vs production
 
@@ -144,5 +134,6 @@ The production local store (`store-sqlite`), service hardening and sync arrive i
 - Ingestion transaction/outbox design for the hosted store.
 - Bidirectional sync protocol, conflict policy and deletion propagation.
 - Local SQLite schema and migration strategy.
-- Token estimation strategy and exact performance budgets. (The probe's P-06 schema-cost measurement uses exact UTF-8 bytes and `ceil(bytes/4)` only as an estimate.)
-- DSH execution runner selection — **Phase 0 decision (P-04):** disabled by default; no execution tool is registered and a privileged opt-in is refused. A future `ctx_execute` must resolve the session `ctx.sandboxPolicy` and run only `ctx.sandbox.confine`-wrapped argv (or reuse the confined PTC runtime) through `ctx.subprocess`; the confined path and partial Windows ACL enforcement remain unproved.
+- Token estimation strategy and exact performance budgets. (The probe's P-06 schema-cost measurement uses exact UTF-8 bytes and `ceil(bytes/4)` only as an estimate; W-P06 measured a payload delta of +2 tools / +1,486 wire bytes / +371 estimated tokens.)
+- Hosted deployment topology and provider — the only open Gate G0 item (`OPS-01`, owner-only); the Phase 0 service ran on loopback only.
+- DSH execution runner selection — **Phase 0 decision (P-04, live-verified W-P04):** disabled by default; no execution tool is registered and a privileged opt-in is refused. A future `ctx_execute` must resolve the session `ctx.sandboxPolicy` and run only `ctx.sandbox.confine`-wrapped argv (or reuse the confined PTC runtime) through `ctx.subprocess`; the confined path, partial Windows ACL enforcement and approval/deny remain unproved.
