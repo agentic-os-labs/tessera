@@ -1,12 +1,12 @@
 # DSH probe findings — Tessera Phase 0
 
 Date: 2026-12-18
-Harness: DeepSeek Harness `0.3.0-rc.3` for the original live runs recorded below
-(`dsh --version` → `0.3.0-rc.3`). The running desktop harness is now
-`0.3.0-rc.4`; the probe stays on the 0.3.0 line (`engines.dsh: ^0.3.0-rc.3`,
-accepted by rc.4). The follow-up lane (P-01…P-07) is recorded in the final
-section; those rows are **implemented and fake-context verified, with live
-walks owed** to the coordinator.
+Harness: DeepSeek Harness `0.3.0-rc.3` for the original live runs recorded
+below (`dsh --version` → `0.3.0-rc.3`). The follow-up rows (P-01…P-07) and the
+rc.4 baseline re-check were live-walked by the coordinator on **0.3.0-rc.4**
+from merged `main` `ddc2875` (evidence commit `9196778`); see the final
+section. The probe stays on the 0.3.0 line (`engines.dsh: ^0.3.0-rc.3`,
+accepted by rc.4).
 Repository: `C:\Workspace\agenticos\tessera`
 Probe package: `packages/dsh` (`@agenticos/tessera-dsh 0.0.1`)
 
@@ -35,6 +35,18 @@ real LLM credentials and no changes to the regular desktop profile:
    service API `search`/`get`: artifact id, `origin.sessionId` (DSH agent id),
    source call id, and content all matched; the token never appeared in
    observations or reports.
+6. **Follow-up rows P-01…P-07 (2026-12-18, DSH 0.3.0-rc.4):** live-walked by
+   the coordinator from merged `main` `ddc2875` in an isolated `%TEMP%`
+   `DSH_HOME`, still with the local mock LLM and loopback Tessera service. All
+   seven walks **PASS** (W-P01…W-P07): resume-note injection reaches the model
+   on startup and resume; real post-execute replacement returns a bounded
+   pointer while the original stays recoverable; fail-open keeps the original
+   result; execution remains disabled and a privileged opt-in is refused; the
+   state default and schema cost are as designed; remote failure edges are
+   typed. Raw evidence:
+   [`evidence/followup-rc4/`](./evidence/followup-rc4/README.md); summaries:
+   `WALKS.md` and `WALK-P01.md`…`WALK-P07.md` under `docs/2026-12-18/` in the
+   Agentic OS docs (outside this repository).
 
 **Key finding:** DSH's spill policy is mounted *outside* this bundle's
 listeners, including the listeners this bundle registers with
@@ -44,18 +56,24 @@ notice). The model-facing final result and the durable PTC log copy are
 bounded afterwards. `tools/result` (and the durable session log) is the
 reliable place to observe the spill-bounded content.
 
-Source-confirmed but not live-tested (rc.3 baseline): real LLM provider
+Source-confirmed but not live-tested in the rc.3 baseline: real LLM provider
 behavior, approval / deny pre-execute outcomes, `post-execute` block or
 content replacement, non-`startup` `agent/created` sources, `agent.inject`,
-remote network/auth failures live, and PTC combined with remote mode.
+remote network/auth failures live, and PTC combined with remote mode. The
+follow-up walks on rc.4 closed content replacement, `agent.inject`, `resume`
+sources, remote auth/network failure and PTC+remote; real LLM provider
+behavior and approval/deny remain unprobed, and no installed rc.4 path was
+found that emits `clear`/`compact` `agent/created` sources.
 
-> **Follow-up lane update (2026-12-18):** P-01…P-07 below have since been
-> implemented in `packages/dsh` and verified with fake-context/unit tests and
-> the scoped typecheck/build. The coordinator re-checked the rc.4 baseline
-> (native, PTC, remote exit 0; 60,000 raw at post-execute → 49,932
-> model-facing). None of the new behaviors is claimed live-confirmed until the
-> coordinator's W-P01…W-P07 walks; see the final section for status, commands
-> and what remains unproved.
+> **Follow-up lane + live-walk update (2026-12-18):** P-01…P-07 below were
+> implemented in `packages/dsh` and verified by the lane with fake-context/unit
+> tests and scoped typecheck/build, then **live-walked by the coordinator from
+> merged `main` `ddc2875` on DSH 0.3.0-rc.4** — W-P01…W-P07 all PASS, raw
+> evidence in [`evidence/followup-rc4/`](./evidence/followup-rc4/README.md).
+> Lane verification and coordinator live walks are kept as separate records.
+> The full merged gate on `ddc2875` reproduced 77 tests (core 10 + service 9 +
+> client 6 + dsh 52), DSH build 107,855 bytes, boundary check OK. Remaining
+> limits are in the final section; they are not walk failures.
 
 ## Files built
 
@@ -81,14 +99,19 @@ remote network/auth failures live, and PTC combined with remote mode.
 | [`packages/dsh/tests/package.test.ts`](../../packages/dsh/tests/package.test.ts) | 2 manifest guards (`engines.dsh === '^0.3.0-rc.3'`, private ESM, no runtime deps) |
 | [`packages/dsh/scripts/mock-llm-server.mjs`](../../packages/dsh/scripts/mock-llm-server.mjs) | Local OpenAI-compatible mock LLM used for the live runs (no external requests); logs tools, bounded `userMessageTexts`, and actual request tool-schema bytes |
 | [`packages/dsh/README.md`](../../packages/dsh/README.md) | Usage, config, persistence, limits |
-| [`docs/probe/evidence/`](./evidence/) | Captured observations, mock request logs, durable session-event extract, patches/plan, live report output, `lane-followup-gates.txt`, follow-up configs |
+| [`docs/probe/evidence/`](./evidence/) | Captured observations, mock request logs, durable session-event extract, patches/plan, live report output, `lane-followup-gates.txt` |
+| [`docs/probe/evidence/followup-rc4/`](./evidence/followup-rc4/README.md) | Coordinator rc.4 walk evidence: 33 raw files under `w-p01/`…`w-p07/` (observations, mock request logs, service verification, durable-session extract, negative-run outputs) plus the README |
+| [`docs/probe/evidence/configs/`](./evidence/configs/) | `--patch` overlays and mock plans used by the baseline and follow-up walks |
 
-**Tests:** **52 tests across 5 files** — `plugin` 17 (rc.3 baseline) + `followup` 21 + `schema-cost` 4 + `review-fixes` 8 + `package` 2.
+Coordinator walk summaries live in the Agentic OS docs workspace (outside this
+repository): `docs/2026-12-18/WALKS.md` and `WALK-P01.md`…`WALK-P07.md`.
 
-Build output: `packages/dsh/lib/index.js` — **107,855 bytes** on the current
-lane (the rc.3 baseline built 81,686 bytes after remote-mode support; the
-current build includes the P-02/P-03/P-06 modules and the expanded report
-schema; `lib/` is git-ignored and generated).
+**Tests:** **52 tests across 5 files** — `plugin` 17 (rc.3 baseline) + `followup` 21 + `schema-cost` 4 + `review-fixes` 8 + `package` 2. The coordinator's full merged gate on `ddc2875` (2026-12-18) reproduced **77 tests** — core 10 + service 9 + client 6 + dsh 52 — with build, typecheck and boundary check exit 0.
+
+Build output: `packages/dsh/lib/index.js` — **107,855 bytes** on the merged tree
+(the rc.3 baseline built 81,686 bytes after remote-mode support; the current
+build includes the P-02/P-03/P-06 modules and the expanded report schema;
+`lib/` is git-ignored and generated).
 The build log reports these bundled modules:
 
 ```text
@@ -677,7 +700,11 @@ shows the model-visible text contained `core: mode=local` and received
   preview in the JSONL; set it to `false` if probe tool arguments may carry
   sensitive data. `tessera_probe` arguments are probe-only in this phase.
 
-## Live-confirmed vs source-confirmed vs unverified
+## Live-confirmed vs source-confirmed vs unverified (baseline rc.3 runs)
+
+> Follow-up rows P-01…P-07 were live-walked on rc.4 after this baseline; see
+> "Live-confirmed vs source-confirmed vs unverified (follow-up rows)" at the
+> end of this document.
 
 **Live-confirmed (isolated profile, DSH 0.3.0-rc.3):**
 
@@ -711,30 +738,37 @@ shows the model-visible text contained `core: mode=local` and received
 - `tools/pre-execute`/`post-execute` are waterfall; `tools/result` is emit;
   `tools/ptc-dispatch-log` is waterfall; `agent/created` is serial/awaited.
 - spill-policy prepend + `next()`-before-bound; PTC text-only skip.
-- `Agent.inject` exists (`dsh-agent` runtime types) but was not used.
+- `Agent.inject` exists (`dsh-agent` runtime types); the baseline run did not
+  use it (follow-up P-02 uses it and W-P02 live-confirmed it on rc.4).
 
-**Not verified / not implemented:**
+**Not verified / not implemented in the rc.3 baseline** (follow-up rc.4 status
+in parentheses; see the final section for evidence):
 
 - real LLM provider (streaming, replay, retries) — only the local mock was
-  used; no credentials were available and none were borrowed;
-- approval/deny/`ask` outcomes live; non-`startup` agent sources live;
-  `agent.inject` behavior live;
-- replacing content or blocking in `post-execute` (deliberately not
-  implemented; the probe is observe-only);
+  used; no credentials were available and none were borrowed (still unprobed
+  live after the follow-up walks);
+- approval/deny/`ask` outcomes live (still unprobed); non-`startup` agent
+  sources live — follow-up W-P02 live-confirmed `resume`; `clear`/`compact`
+  have no emitting path found in installed rc.4 packages; `agent.inject`
+  behavior live — follow-up W-P02 live-confirmed startup + resume;
+- blocking in `post-execute` (the probe never blocks; still not implemented);
+  replacing content was deliberately not implemented in the baseline — the
+  follow-up P-03 replacement is live-confirmed by W-P03;
 - post-spill content inside `tools/post-execute`/`tools/ptc-dispatch-log`
   (not achievable with the current composition order; observed via
-  `tools/result` and durable session log instead);
+  `tools/result` and durable session log instead — still true after W-P03);
 - non-local execution hosts (`host: 'bound'`/explicit) and packed-tarball
   installation (the test profile used a local directory link);
 - PTC sandbox escalation / approvals, and PTC runtime modes other than the
-  headless default;
-- remote mode combined with PTC `run_code` (the same `CoreBridge` is used for
-  both, but only the native root was live-tested in remote mode);
-- remote network/auth failures live (a service `FORBIDDEN` envelope is
-  covered by a stubbed-fetch unit test, not a live wrong-token run);
+  headless default (no confined execution runner exists; P-04);
+- remote mode combined with PTC `run_code` — follow-up W-P07 live-confirmed
+  PTC+remote (nested artifact), and W-P03 live-confirmed PTC+replacement;
+- remote network/auth failures live — follow-up W-P07 live-confirmed wrong
+  token `FORBIDDEN` and unreachable `UNAVAILABLE`; TLS/production auth remain
+  unverified;
 - remote service startup from DSH itself (the service was started manually
   for the probe) and any production deployment/TLS/auth beyond the local
-  Phase 0 service.
+  Phase 0 service (hosted deployment is owner-only `OPS-01`).
 
 ## Exact next commands for the lead
 
@@ -848,37 +882,45 @@ with `principalId: "dsh_probe"` and `sourceName: "tessera_probe"`.
 
 ---
 
-## Probe-followup lane (2026-12-18) — P-01…P-07 implemented; live walks owed
+## Probe-followup lane (2026-12-18) — P-01…P-07 implemented (lane) and live-verified (coordinator W-P01…W-P07)
 
-Run `2026-12-18-tessera-g0`, lane `probe-followup`, branch `lane/probe-followup`.
-Everything in this section was implemented and verified with fake-context/unit
-tests, scoped typecheck and scoped build **in the lane**. Live DSH runs are
-coordinator-only; nothing below is claimed live-confirmed until the
-coordinator's W-P01…W-P07 walks and `WALK-*.md` evidence exist.
+Run `2026-12-18-tessera-g0`: lane `probe-followup` on `lane/probe-followup`,
+merged into `main` at `ddc2875` (`--no-ff`), raw walk evidence committed at
+`9196778`. Two distinct records are kept in this section:
 
-The original live evidence above was collected on **0.3.0-rc.3**. The running
-harness is now **0.3.0-rc.4**. Coordinator pre-check on rc.4 (isolated temp
-`DSH_HOME`): baseline native probe exit 0 (`60000` raw at post-execute →
-`49932` model-facing), PTC exit 0 (outer `run_code` `49912`), remote mode
-against the local Tessera service exit 0 (`coreMode=remote`, artifact stored
-and searchable). `dsh plugin add` accepted the unchanged
-`engines.dsh: ^0.3.0-rc.3`.
+- **Lane verification (builder):** implementation plus fake-context/unit tests,
+  scoped typecheck and scoped build in `lane/probe-followup`.
+- **Coordinator live walks:** W-P01…W-P07 run from merged `main` `ddc2875` on
+  **DSH 0.3.0-rc.4** in an isolated `%TEMP%\tessera-dsh-probe-rc4\dsh-home`
+  (headless profile from the shipped template), mock LLM only, loopback
+  Tessera service on `127.0.0.1:8797` with a test-only token. **All seven
+  walks PASS.** Raw evidence:
+  [`evidence/followup-rc4/`](./evidence/followup-rc4/README.md); walk
+  summaries: `docs/2026-12-18/WALKS.md` and `WALK-P01.md`…`WALK-P07.md`
+  (Agentic OS docs, outside this repository).
+
+The original live evidence above was collected on **0.3.0-rc.3**; the
+follow-up rc.4 baseline re-check is folded into W-P01. The coordinator's full
+merged gate on `ddc2875` reproduced: `pnpm build`, `pnpm typecheck`, `pnpm test`
+exit 0 — **77 tests** (core 10 + service 9 + client 6 + dsh 52), boundary check
+OK, DSH build 107,855 bytes.
 
 ### Status table
 
 `BUILT` = implemented + fake-context/unit/typecheck/build verified by the lane;
-`live walk owed` = coordinator must run the listed walk. This lane does not
-claim any new live result.
+`PASS (W-Pxx)` = coordinator live walk from merged `main` `ddc2875` on DSH
+0.3.0-rc.4, raw evidence under `evidence/followup-rc4/`. Neither record is
+inferred from the other.
 
 | Row | What changed | Lane verification | Live status |
 |---|---|---|---|
-| P-01 | Range kept at `^0.3.0-rc.3` (verified against DSH's evaluator) + package-manifest guard test; version claims updated; rc.4 rerun commands + plans added | typecheck/test/build; semver-evaluator check (below); `tests/package.test.ts` | baseline rc.4 recheck reported by coordinator; full W-P01 owed |
-| P-02 | Config-gated, bounded, exception-safe `Agent.inject` resume note on `agent/created`; per-instance duplicate avoidance; injection outcome recorded; model-visible proof via mock user-message previews | 5 fake-context tests; mock server precedence/redaction discipline; typecheck/test/build | **BUILT; live walk owed (W-P02)** |
-| P-03 | Config-gated real `post-execute` content replacement: ingest complete text → verify read-back → strictly bounded pointer; fail-open; never `value`; PTC value safe; spill cooperation; typed read-back failure; remote timeout wiring | 8 fake-context tests + 4 review-fix tests (allowlist semantics, pointer bound, multi-block counts, empty-callId dedupe, read-back recovery, remote timeout); typecheck/test/build | **BUILT; live walk owed (W-P03 incl. PTC variant)** |
-| P-04 | Decision: no execution tool; `execToolEnabled` disabled by default and `true` refused; rationale recorded | 2 fake-context tests; source read of `dsh-sandbox`, `dsh-sandbox-policy`, `dsh-ptc-runtime`; typecheck/test/build | **BUILT; live check owed (W-P04)** |
-| P-05 | Default observation state path resolved under `<DSH_HOME>/state/tessera-dsh-probe` (mirrors `dsh-home-paths`); `observationDir`/`TESSERA_PROBE_DIR` overrides kept; source recorded | 2 tests (resolution + real write); typecheck/test/build | **BUILT; live walk owed (W-P05)** |
-| P-06 | Probe tool schema cost measurement at apply/report; mock server logs actual request tool-schema bytes; payload-delta method | 1 integration + 4 unit tests + 2 manifest guards; typecheck/test/build | **BUILT; live walk owed (W-P06)** |
-| P-07 | PTC nested calls use the same remote bridge (`nested` recorded); typed `TesseraError` fields recorded; remote timeout wired; replacement fail-open on remote failure; wrong-token/unreachable/PTC-remote commands | 3 fake-context tests + timeout tests; typecheck/test/build | **BUILT; live walk owed (W-P07)** |
+| P-01 | Range kept at `^0.3.0-rc.3` (verified against DSH's evaluator) + package-manifest guard test; version claims updated; rc.4 rerun commands + plans added | typecheck/test/build; semver-evaluator check (below); `tests/package.test.ts` | **PASS (W-P01)** — rc.4 native 60,000→49,932; PTC outer 49,912; remote artifact `art_0b4099da…` searchable; `executionTool:disabled`; `dsh plugin add` accepted the engines range |
+| P-02 | Config-gated, bounded, exception-safe `Agent.inject` resume note on `agent/created`; per-instance duplicate avoidance; injection outcome recorded; model-visible proof via mock user-message previews | 5 fake-context tests; mock server precedence/redaction discipline; typecheck/test/build | **PASS (W-P02)** — `agent/created` startup + resume each `injected:true`; note visible in mock requests 1 and 3; baseline absent |
+| P-03 | Config-gated real `post-execute` content replacement: ingest complete text → verify read-back → strictly bounded pointer; fail-open; never `value`; PTC value safe; spill cooperation; typed read-back failure; remote timeout wiring | 8 fake-context tests + 4 review-fix tests (allowlist semantics, pointer bound, multi-block counts, empty-callId dedupe, read-back recovery, remote timeout); typecheck/test/build | **PASS (W-P03)** — remote pointer 995, original 60,000 via service `get`; PTC variant `isPtc:true` pointer 974; fail-open keeps 6,002-char original |
+| P-04 | Decision: no execution tool; `execToolEnabled` disabled by default and `true` refused; rationale recorded | 2 fake-context tests; source read of `dsh-sandbox`, `dsh-sandbox-policy`, `dsh-ptc-runtime`; typecheck/test/build | **PASS (W-P04)** — `executionTool:disabled`; `execToolEnabled:true` refused with warning (exit 0), no `plugin/apply`, 23-tool baseline list, no probe/exec tool |
+| P-05 | Default observation state path resolved under `<DSH_HOME>/state/tessera-dsh-probe` (mirrors `dsh-home-paths`); `observationDir`/`TESSERA_PROBE_DIR` overrides kept; source recorded | 2 tests (resolution + real write); typecheck/test/build | **PASS (W-P05)** — default file `<DSH_HOME>/state/tessera-dsh-probe/observations.jsonl`, `observationDirSource:dsh-state` |
+| P-06 | Probe tool schema cost measurement at apply/report; mock server logs actual request tool-schema bytes; payload-delta method | 1 integration + 4 unit tests + 2 manifest guards; typecheck/test/build | **PASS (W-P06)** — probe 25 tools / 23,660 B / 5,915 est; baseline 23 / 22,174 B / 5,544 est; delta +2 / +1,486 B / +371 est |
+| P-07 | PTC nested calls use the same remote bridge (`nested` recorded); typed `TesseraError` fields recorded; remote timeout wired; replacement fail-open on remote failure; wrong-token/unreachable/PTC-remote commands | 3 fake-context tests + timeout tests; typecheck/test/build | **PASS (W-P07)** — PTC+remote nested `art_bd9753a9…`; wrong token `FORBIDDEN`; unreachable `UNAVAILABLE` ~5,034 ms; report intact; credential absent |
 
 ### P-01 — engines range and rc.4 re-verification
 
@@ -899,7 +941,7 @@ the running rc.4 and rejects 0.1/0.2 and 0.4. The previously proposed widening
 `>=0.1.7-rc.2 <0.4.0-0` would accept `0.2.5` (verified true), which the owner
 policy forbids; it remains reverted.
 
-**W-P01 live rerun recipe (rc.4, isolated profile):**
+**W-P01 recipe (run by the coordinator and PASS; kept for reproduction, rc.4, isolated profile):**
 
 ```powershell
 # Fresh isolated root — never the active desktop profile.
@@ -952,8 +994,13 @@ Then run the other two W-P01 baselines **with the default row config** (no
   `tools/replace` records. (The replacement-enabled remote run is W-P03, not
   part of the W-P01 baseline.)
 
-Record all three baselines in `WALK-P01.md`. The coordinator's rc.4 baseline
-recheck already matched these numbers; the walk attaches the evidence.
+The coordinator ran all three baselines and recorded them in `WALK-P01.md`;
+observed: native raw 60,000 at post-execute → 49,932 model-facing (18
+observations), PTC outer `run_code` 49,912 with `run_code` the only offered
+tool (33 observations), remote `coreMode:"remote"` with artifact
+`art_0b4099da1339dc3cf51be54896553590` stored and searchable and **no**
+`tools/replace`; `dsh plugin add` accepted `engines.dsh: ^0.3.0-rc.3`. Evidence:
+[`w-p01/`](./evidence/followup-rc4/w-p01/).
 
 ### P-02 — `agent.inject` resume note + `agent/created` sources
 
@@ -992,7 +1039,7 @@ Implementation (`src/resume-note.ts`, `src/index.ts`):
   emitting path for `clear`/`compact`. Those two are covered by fake-context
   tests and are **not live-observable** from the headless profile.
 
-**W-P02 live recipe (startup + resume; isolated profile):**
+**W-P02 recipe (run by the coordinator and PASS; kept for reproduction — startup + resume; isolated profile):**
 
 ```powershell
 $root = Join-Path $env:TEMP 'tessera-dsh-probe-rc4'
@@ -1030,6 +1077,11 @@ Acceptance: two `agent/created` records — `source: "startup"` then
 `tessera_probe_report` tool output (in the JSON stream / session log) shows the
 `injections:` lines.
 
+Observed in W-P02 (session `session-61c481f4-e636-4cdf-9646-c0d79d6050d2`):
+startup and resume records both `injected:true`, `injectAttempted:true`,
+`injectFailure:""`, `injectNoteChars:113`, `injectNoteSource:"tessera-probe"`.
+Evidence: [`w-p02/`](./evidence/followup-rc4/w-p02/).
+
 **Model-visible proof (required, not just `Agent.inject()` returning):**
 `scripts/mock-llm-server.mjs` now records bounded user-message text previews in
 each request log (`userMessageCount`, `userMessageTexts`; first 320 chars per
@@ -1045,14 +1097,13 @@ Get-Content (Join-Path $root 'p02-inject-mock.jsonl') | ForEach-Object { $_ | Co
 ```
 
 With `inject-plan.json` (report, text, report, text) the fresh run's model calls
-are requests 1–2 and the resume run's are requests 3–4; require `noteSeen` true
-on request 1 (startup) **and** request 3 (resume), and absent from a baseline
-run without `probe-inject.patch.yml`. Also record `injections:` from the
-`tessera_probe_report` output. Note: deduplication is per plugin instance, so
-each new `dsh` invocation (fresh or resume) injects exactly once for its agent
-id; a duplicate `agent/created` for the same id within one process is what the
-unit test covers. `clear`/`compact` remain unproved live (no emitting path
-found in the installed rc.4 packages).
+are requests 1–2 and the resume run's are requests 3–4. W-P02 observed
+`noteSeen=true` on request 1 (startup) and request 3 (resume), and absent from
+the baseline W-P01 request 1 (no `probe-inject.patch.yml`). Note:
+deduplication is per plugin instance, so each new `dsh` invocation (fresh or
+resume) injects exactly once for its agent id; a duplicate `agent/created` for
+the same id within one process is what the unit test covers. `clear`/`compact`
+remain unproved live (no emitting path found in the installed rc.4 packages).
 
 ### P-03 — real `post-execute` content replacement
 
@@ -1097,8 +1148,11 @@ Implementation (`src/replace.ts`, `src/core-bridge.ts`, `src/index.ts`):
   `content` projection; **this changes the durable `tool/ptc-dispatch` log copy
   and what the program's `inspect()` displays** (the pointer instead of the
   full 60,000-char text), while the program receives `result.value` unchanged
-  (`dsh-tool-registry-ptc/src/ptc.ts:587-626`, `722-725`). W-P03 includes a
-  PTC+replacement variant to live-prove this; it is not claimed live yet.
+  (`dsh-tool-registry-ptc/src/ptc.ts:587-626`, `722-725`). W-P03's
+  PTC+replacement variant live-confirmed the durable `tool/ptc-dispatch`/inspect
+  pointer and that the outer `run_code` was not replaced by the probe; the
+  program's canonical `value` itself remains source-confirmed only (the live
+  walk does not independently read it).
 - **Fail-open:** any failure — unsupported decision, error result, non-text
   content, small, tool not allowed, already replaced/already pointer, duplicate
   call, ingest failure, read-back verification failure, internal exception —
@@ -1134,7 +1188,7 @@ Implementation (`src/replace.ts`, `src/core-bridge.ts`, `src/index.ts`):
   failure (auth/network/timeout/mismatch) records `verification-failed` with
   the typed `recoveryError*` fields instead of dropping the cause.
 
-**W-P03 live recipe (remote, so the original is recoverable after the run):**
+**W-P03 recipe (run by the coordinator and PASS; kept for reproduction — remote, so the original is recoverable after the run):**
 
 ```powershell
 $root = Join-Path $env:TEMP 'tessera-dsh-probe-rc4'
@@ -1161,7 +1215,7 @@ $env:TESSERA_PROBE_TOKEN = 'tessera-probe-test-token'
 dsh --profile probe --patch (Join-Path $cfg 'mock-profile.patch.yml') --patch (Join-Path $cfg 'probe-replace.patch.yml') --json "Run the replace probe and report the result." > (Join-Path $root 'p03-run.jsonl')
 ```
 
-Acceptance / recorded evidence for W-P03:
+Acceptance / observed evidence for W-P03:
 
 1. `tools/post-execute` enter (default and prepended) shows raw
    `textLengths: [60000]`, no spill notice.
@@ -1192,10 +1246,19 @@ Acceptance / recorded evidence for W-P03:
    pointer is strictly bounded: `pointerChars ≤ replacePreviewChars + 1024`
    (e.g. 480 + 1024 = 1504 max with the default), and contains
    `stored: 60000 chars across 1 text block(s), 60000 UTF-8 bytes`.
-6. **PTC + replacement variant (live owed; live-confirm the durable-log/inspect
-   behavior described in "Never `value`"):** use the PTC profile plus a
-   replacement overlay that restricts replacement to the probe tools so the
-   outer `run_code` result stays intact:
+
+Observed in W-P03 (remote): `tools/replace` `replaced:true`,
+`reason:"ingested"`, `mode:"remote"`, `recovered:true`, `recoveredChars:60000`,
+`originalChars:60000`, `pointerChars:995`, artifact
+`art_277cfc8faae86840f4c8f86951b71000`; model request 2 `lastToolChars=995`;
+service `get` returned one 60,000-char text block, and `search` for
+`Tessera core probe ok` returned the artifact as the top hit.
+Evidence: [`w-p03/`](./evidence/followup-rc4/w-p03/).
+
+6. **PTC + replacement variant (PASS, W-P03; durable-log/inspect behavior
+   described in "Never `value`"):** use the PTC profile plus a replacement
+   overlay that restricts replacement to the probe tools so the outer
+   `run_code` result stays intact:
    ```powershell
    # T2: mock on 17992 with the PTC plan.
    $env:MOCK_LLM_PORT = '17992'; $env:MOCK_LLM_PLAN = Join-Path $cfg 'ptc-plan.json'; $env:MOCK_LLM_LOG = Join-Path $root 'p03-ptc-mock.jsonl'
@@ -1211,22 +1274,33 @@ Acceptance / recorded evidence for W-P03:
    49,932); durable `tool/ptc-dispatch` copy in the session log is the pointer;
    the program's `inspect()` output shows the pointer while the returned
    `value` object is intact; outer `run_code` is not replaced (allowlist); the
-   report shows the replacement and `isPtc: true`. This variant is **unproved
-   live** until the coordinator runs it.
+   report shows the replacement and `isPtc: true`.
+
+   **Observed in W-P03:** nested `tessera_probe` `tools/replace` `isPtc:true`,
+   `replaced:true`, `reason:"ingested"`, `recoveredChars:60000`,
+   `pointerChars:974`, artifact `art_33fd8536c75f6ae18e988130f3d2c480`;
+   `tessera_probe_report` pointer 979; durable `tool/ptc-dispatch` copy and
+   inspect output carry the pointer; outer `run_code` `tools/replace`
+   `replaced:false`, `reason:"tool-not-allowed"`. The PTC variant ran against
+   the local in-memory core, so its artifact is gone after process exit (Phase
+   0 store limit); the durable log pointer is the evidence. The program's
+   canonical `value` was not independently read (source-confirmed only).
 
 Local-mode variant: same run without `TESSERA_PROBE_URL`/`TOKEN`; the pointer
 appears and `tools/replace` records `recovered: true` (in-process read-back),
 but the Phase 0 local core is in-memory so the artifact is gone after the
 process exits — use remote mode for post-exit recovery proof.
 
-Fail-open live recipe (optional; unit-tested): run in remote mode against an
-**unreachable** URL (`http://127.0.0.1:8799`, no service) with `replace-plan`
-replaced by `replace-failopen-plan.json` (calls `pwsh` to emit 6,000 chars,
-then report). `pwsh` succeeds locally; the replacement ingest fails
-(`tools/replace`: `replaced: false`, `reason: "ingest-failed"`, `errorCode:
-"UNAVAILABLE"`), and `tools/result` + the next model request keep the original
-output (spill-bounded, not a pointer). `tessera_probe` itself is not called in
-that plan because it would fail against the unreachable service.
+Fail-open (run in W-P03 and PASS; kept for reproduction): run in remote mode
+against an **unreachable** URL (`http://127.0.0.1:8799`, no service) with
+`replace-plan` replaced by `replace-failopen-plan.json` (calls `pwsh` to emit
+6,000 chars, then report). `pwsh` succeeds locally; the replacement ingest
+fails (`tools/replace`: `replaced: false`, `reason: "ingest-failed"`,
+`errorCode: "UNAVAILABLE"`, `retryable: true`), and `tools/result` + the next
+model request keep the **6,002-char** original output (no pointer).
+`tessera_probe` itself is not called in that plan because it would fail against
+the unreachable service. Evidence:
+[`failopen-observations.jsonl`](./evidence/followup-rc4/w-p03/failopen-observations.jsonl).
 
 ### P-04 — `ctx_execute` execution/sandbox decision
 
@@ -1246,8 +1320,8 @@ Read-only source review on 0.3.0-rc.4:
   `danger-full-access` unless explicitly privileged, call `ctx.sandbox.confine`
   for its exact argv, spawn via `ctx.subprocess`, and handle partial
   enforcement. Wiring and live-proving that (especially under the Windows ACL
-  runner) is not achievable in this lane's no-live-run constraint; offering an
-  unconfined tool would bypass the sandbox.
+  runner) is beyond the P-04 decision; offering an unconfined tool would
+  bypass the sandbox.
 
 **Decision (option c, narrowed):** no execution tool is registered. Config
 `execToolEnabled` defaults `false`; `true` is **refused at plugin activation**
@@ -1265,7 +1339,7 @@ using `ConfinedArgv.denialSignatures`/`runnerFailureRules`; (5) behaviour under
 the partial Windows ACL runner and any escalation/approval path; (6) that no
 unconfined fallback exists when confinement is unavailable.
 
-**W-P04 live check (no model call needed):**
+**W-P04 recipe (run by the coordinator and PASS; no model call needed):**
 
 ```powershell
 $root = Join-Path $env:TEMP 'tessera-dsh-probe-rc4'
@@ -1284,16 +1358,21 @@ Write-Output "negative exit=$exitCode"
 Test-Path (Join-Path $env:TESSERA_PROBE_DIR 'observations.jsonl')   # expect False (no plugin/apply)
 ```
 
-Record the positive `plugin/apply` (`executionTool: "disabled"`,
-`executionDecision: "disabled-by-default"`) and the negative outcome in
-`WALK-P04.md`. **Negative acceptance:** the probe is not a required startup
-entry, so the activation refusal may surface either as a **nonzero exit** or
-as an **activation warning naming `tessera_probe`/`execToolEnabled`/refused
-with exit 0** — accept either, and record the actual exit code and the exact
-stderr line. Require both: (a) no `plugin/apply` observation was written for
-the negative run (the refusal happens before the observer is created), and (b)
-no execution tool is offered (native mock run request 1 `tools` list remains
-the baseline 25 tools and contains no `tessera_probe_exec`/exec tool). The
+**W-P04 observed (PASS):** the positive `plugin/apply` records
+`executionTool: "disabled"`, `executionDecision: "disabled-by-default"` and the
+refusal reason; the negative runs (`--help` and the normal mock-backed run)
+exited **0** with `dsh: warning: 1 entry did not activate` plus the
+`execToolEnabled is refused — ...` activation error on stderr, wrote **no**
+`observations.jsonl`/`plugin/apply`, and mock request 1 offered the **23-tool**
+baseline list (`apply_patch` … `write`) with no `tessera_probe*` or exec tool.
+Evidence: [`w-p04/`](./evidence/followup-rc4/w-p04/). **Negative acceptance
+for a rerun:** the probe is not a required startup entry, so the activation
+refusal may surface either as a **nonzero exit** or as an **activation warning
+naming `tessera_probe`/`execToolEnabled`/refused with exit 0** — accept either,
+and record the actual exit code and the exact stderr line. Require both: (a) no
+`plugin/apply` observation was written for the negative run (the refusal
+happens before the observer is created), and (b) no execution tool is offered
+(the native mock run request 1 tool list contains no probe/exec tool). The
 `tests/followup.test.ts` P-04 tests assert activation throws and registers zero
 tools/listeners in the fake-context path.
 
@@ -1321,7 +1400,7 @@ tools/listeners in the fake-context path.
   duplication (`boundText`/`boundField`, `safeString`) is also intentional
   local scope, not a shared module.
 
-**W-P05 live recipe (uses the common isolated home; do not point at a new home):**
+**W-P05 recipe (run by the coordinator and PASS; uses the common isolated home — do not point at a new home):**
 
 ```powershell
 # Prerequisite: the common W-P01 setup created $root/dsh-home and installed the
@@ -1346,6 +1425,14 @@ Acceptance: the file exists under `<DSH_HOME>/state/tessera-dsh-probe/` (here
 under the active desktop profile. Explicit `TESSERA_PROBE_DIR`/`observationDir`
 still override (unit-tested and recorded as `env`/`config`).
 
+Observed in W-P05: `TESSERA_PROBE_DIR` unset and no `observationDir` in the row
+config; `plugin/apply` recorded `observationDirSource:"dsh-state"` and
+`observationDir` under the isolated home's `state\tessera-dsh-probe`; the file
+exists there (`w-p05/observations.jsonl`). A pre-existing
+`%TEMP%\tessera-dsh-probe\observations.jsonl` from earlier probe work is
+unrelated to this walk. Evidence:
+[`w-p05/`](./evidence/followup-rc4/w-p05/).
+
 ### P-06 — tool schema token cost
 
 - `src/schema-cost.ts` measures the projected model-facing schema surface
@@ -1362,7 +1449,7 @@ still override (unit-tested and recorded as `env`/`config`).
   (`toolSchemaTotalChars/Bytes/EstimatedTokens`, `probeToolSchemas`), so the
   coordinator can measure real payload schema cost from the mock request log
   without new dependencies.
-- Method for the coordinator: run the same mock-backed native run **with** the
+- Method used by the coordinator (W-P06): run the same mock-backed native run **with** the
   probe bundle and once **without** it (a second isolated profile created from
   the same `headless` template and not given `tessera-dsh`), then compare
   `toolSchemaTotalBytes` in the first request log of each. The difference is
@@ -1373,7 +1460,7 @@ still override (unit-tested and recorded as `env`/`config`).
   Token counts are estimates (`ceil(bytes/4)`); use a tokenizer offline if an
   exact count is required.
 
-**W-P06 live recipe:**
+**W-P06 recipe (run by the coordinator and PASS; kept for reproduction):**
 
 ```powershell
 $root = Join-Path $env:TEMP 'tessera-dsh-probe-rc4'
@@ -1404,7 +1491,13 @@ serialized OpenAI tool wrapper `{type:'function',function:{...}}` the model
 actually receives (larger). Report both as separate measures: local projection
 estimate for quick checks, and the **payload delta** (probe-present profile
 minus probe-less baseline profile, same mock run) as the actual added schema
-cost to record in `WALK-P06.md`.
+cost.
+
+Observed in W-P06 (request 1): probe profile 25 tools / 23,660 wire bytes /
+5,915 estimated tokens; probe-less baseline 23 / 22,174 / 5,544; payload delta
+**+2 tools / +1,486 bytes / +371 estimated tokens**; `probeToolSchemas`:
+`tessera_probe` 825 B / 207 est, `tessera_probe_report` 661 B / 166 est.
+Evidence: [`w-p06/`](./evidence/followup-rc4/w-p06/).
 
 ### P-07 — remote-mode edge cases
 
@@ -1426,7 +1519,7 @@ cost to record in `WALK-P06.md`.
 - No new tools are added; remote failure is a single tool-call failure, not a
   plugin failure.
 
-**W-P07 live recipes (service on `127.0.0.1:8797`, test token):**
+**W-P07 recipes (run by the coordinator and PASS; kept for reproduction — service on `127.0.0.1:8797`, test token):**
 
 ```powershell
 $root = Join-Path $env:TEMP 'tessera-dsh-probe-rc4'
@@ -1456,6 +1549,14 @@ Accept: exit 0; mock request 1 offers only `run_code`; observations
 service `get`/`search` finds artifact `origin.sessionId` = DSH agent id,
 `source.callId` = sub-call id; report `coreMode: remote`; token absent.
 
+Observed in W-P07(a): nested `tool/execute` exit `nested:true`,
+`coreMode:"remote"`, `ok:true`, artifact
+`art_bd9753a935feb4d736ee74f37adae855`; service `get` shows
+`origin.sessionId = session-c9dbb75b-191c-4eed-b48c-67a8cd5c34f2`,
+`origin.source = {kind:"tool", name:"tessera_probe", callId:"…:ptc:1"}`; report
+`coreMode:remote`; credential absent. Evidence:
+[`w-p07/`](./evidence/followup-rc4/w-p07/).
+
 (b) **Wrong token (auth failure)** — service running; start a **fresh** mock on
 `17991` with the default plan and a fresh log (the mock plan counter is
 process-global; restart it for each sub-run); env
@@ -1479,6 +1580,12 @@ Accept: the `tessera_probe` tool result is an error carrying `FORBIDDEN`
 `tessera_probe_report` still runs successfully; DSH exit 0 if the mock plan
 still returns the final text (the host process stays intact); `wrong-token`
 never appears in observations or the report.
+
+Observed in W-P07(b): token `invalid-credential-123`; exit 0; `tool/execute`
+exit `ok:false`, `errorName:"TesseraError"`, `errorCode:"FORBIDDEN"`,
+`retryable:false`; `tools/result` error preview `invalid bearer token`;
+`tessera_probe_report` ran (`isError:false`); the credential is absent from
+observations, DSH output and the mock log.
 
 (c) **Unreachable service (network failure)** — no service on `8799`; restart
 the mock again on `17991` with a fresh log (or use another port and matching
@@ -1505,12 +1612,64 @@ remote`; host hooks unaffected. For the replacement fail-open live path, use
 the `replace-failopen-plan.json` recipe in P-03 with `probe-replace.patch.yml`
 and this unreachable URL (fresh mock again).
 
+Observed in W-P07(c): `TESSERA_PROBE_URL=http://127.0.0.1:8799` (no listener),
+token `unreachable-token-xyz`; exit 0, elapsed **5,034 ms**; `tool/execute`
+exit `ok:false`, `errorName:"TesseraError"`, `errorCode:"UNAVAILABLE"`,
+`retryable:true`; `tessera_probe_report` still ran; credential absent from
+observations. Not live-run: a black-holed (accept-but-never-respond) endpoint
+— only the immediate unreachable path was walked; the hanging-ingest/read-back
+timeout paths are unit-tested.
+
 ### Live-confirmed vs source-confirmed vs unverified (follow-up rows)
 
-**Live-confirmed for the new work:** nothing yet — the coordinator's W-P01…W-P07
-walks are owed. Coordinator pre-check on rc.4: baseline native/PTC/remote exit
-0 with unchanged spill behavior (60,000 → 49,932); `dsh plugin add` accepted
-`^0.3.0-rc.3`.
+**Live-confirmed by coordinator walks W-P01…W-P07** (merged `main` `ddc2875`,
+DSH 0.3.0-rc.4, isolated `%TEMP%` `DSH_HOME`, mock LLM only, loopback service;
+raw evidence [`evidence/followup-rc4/`](./evidence/followup-rc4/README.md)):
+
+- **W-P01 (P-01):** native 60,000 raw at post-execute → 49,932 model-facing
+  (mock request 2 `lastToolChars=49932`, 18 observations); PTC outer `run_code`
+  49,912, `run_code` the only offered tool (33 observations); remote mode
+  `coreMode:"remote"`, `remoteTimeoutMs:5000`, no `tools/replace`, 60,000 →
+  49,932 unchanged, artifact `art_0b4099da1339dc3cf51be54896553590` stored and
+  searchable; `executionTool:"disabled"`, `coreApiVersion:1`; `dsh plugin add`
+  accepted `engines.dsh: ^0.3.0-rc.3`.
+- **W-P02 (P-02):** session `session-61c481f4-e636-4cdf-9646-c0d79d6050d2`;
+  `agent/created` `source:"startup"` and (via `--session-id`) `source:"resume"`,
+  both `injected:true`, `injectAttempted:true`, `injectFailure:""`,
+  `injectNoteChars:113`, `injectNoteSource:"tessera-probe"`; note marker
+  `Tessera probe resume note` visible in mock requests 1 (startup) and 3
+  (resume); absent from baseline W-P01 request 1.
+- **W-P03 (P-03):** remote replacement `tools/replace` `replaced:true`,
+  `reason:"ingested"`, `mode:"remote"`, `recovered:true`,
+  `recoveredChars:60000`, `originalChars:60000`, `pointerChars:995`, artifact
+  `art_277cfc8faae86840f4c8f86951b71000`; `tools/result` and mock request 2 see
+  the 995-char pointer (no spill); service `get` returns the 60,000-char block,
+  `search` finds the artifact. PTC + local replacement: nested `tessera_probe`
+  `isPtc:true`, `pointerChars:974` (report 979); durable `tool/ptc-dispatch`
+  copy and inspect output are pointers; outer `run_code` not replaced
+  (`replaced:false`, `reason:"tool-not-allowed"`); local in-memory artifact gone
+  after exit (Phase 0 store limit). Fail-open with unreachable service:
+  `tools/replace` `replaced:false`, `reason:"ingest-failed"`,
+  `errorCode:"UNAVAILABLE"`, `retryable:true`; `pwsh` 6,002-char original kept.
+- **W-P04 (P-04):** `plugin/apply` `executionTool:"disabled"`,
+  `executionDecision:"disabled-by-default"`; `execToolEnabled:true` refused
+  with activation warning (`dsh: warning: 1 entry did not activate` + refusal
+  error), exit 0, no `plugin/apply`/observations, 23-tool baseline list with no
+  probe/exec tool.
+- **W-P05 (P-05):** `TESSERA_PROBE_DIR` unset and no `observationDir`; file
+  under `<DSH_HOME>/state/tessera-dsh-probe/observations.jsonl`;
+  `observationDirSource:"dsh-state"`.
+- **W-P06 (P-06):** probe 25 tools / 23,660 wire bytes / 5,915 est tokens;
+  baseline 23 / 22,174 / 5,544; delta **+2 / +1,486 B / +371 est**;
+  `probeToolSchemas`: `tessera_probe` 825 B/207 est,
+  `tessera_probe_report` 661 B/166 est.
+- **W-P07 (P-07):** PTC+remote nested `nested:true`, `coreMode:"remote"`,
+  `ok:true`, artifact `art_bd9753a935feb4d736ee74f37adae855`, session
+  `session-c9dbb75b-191c-4eed-b48c-67a8cd5c34f2`, source `tool/tessera_probe`;
+  wrong token → `TesseraError` `FORBIDDEN`, `retryable:false`, report still
+  runs, exit 0; unreachable service → `TesseraError` `UNAVAILABLE`,
+  `retryable:true`, ~5,034 ms; credential absent from observations, DSH output
+  and mock log; host hooks intact.
 
 **Source-confirmed on DSH 0.3.0-rc.4 (read-only):** `Agent.inject(UserMessage)`
 shape and `agent/created` payload/source union; `UserMessage` structural shape
@@ -1520,6 +1679,10 @@ text-only skip; PTC program receives `value`, durable dispatch copy receives
 `content`; cordis `prepend` unshift/outermost-first waterfall; sandbox/policy/
 subprocess/PTC runtime surface; `dsh-home-paths` state-category convention;
 `engines.dsh` evaluator semantics; remote `TesseraError` mapping in the client.
+The PTC program's canonical `value` preservation is **source-confirmed only**:
+the live W-P03 PTC variant proves the pointer in the durable dispatch log and
+inspect output and that the outer `run_code` was not replaced by the probe, not
+an independent read of the program's `value`.
 
 **Fake-context/unit/typecheck/build verified (this lane):** all P-02…P-07
 behaviors plus the review-fix delta (allowlist semantics, pointer bound,
@@ -1527,25 +1690,57 @@ multi-block counts, empty-callId dedupe, read-back recovery fields, remote
 timeout wiring, manifest guard); see `packages/dsh/README.md` and the tests;
 **52 tests across 5 files** pass; typecheck and build exit 0.
 
-**Unverified / owed:**
+**Remaining limits / not live-confirmed (not walk failures):**
 
-- All W-P01…W-P07 live walks and their `WALK-*.md` evidence (including the
-  PTC+replacement variant and the model-visible resume-note assertion in W-P02).
-- `clear` and `compact` `agent/created` sources live (no emitting path found in
-  installed rc.4 packages; fake-context covered only).
-- Live duplicate-avoidance on repeated `agent/created` for the same id within
-  one process (unit-tested). Cross-process duplicates are **not** prevented:
-  each new `dsh` process (fresh start or resume) injects once for its own agent
-  creation; this is a documented limit, not a persistence defect in Phase 0.
-- Live fail-open of replacement against an unreachable remote (unit-tested;
-  optional `replace-failopen-plan.json` recipe).
-- Live wrong-token/unreachable/PTC+remote combinations (recipes above; not run
-  by the lane).
-- A confined `ctx_execute` runner (P-04 decision leaves it for a later phase;
-  unproved items listed under P-04).
-- Hosted cloud deployment (OPS-01, owner-only) and real LLM provider behavior.
+- **Hosted cloud deployment smoke (`OPS-01`)** — not done, owner-only: no
+  provider/account/credential chosen or used, nothing deployed. Gate G0 is not
+  fully signed off solely on this item.
+- **Real LLM provider** — never called; all walks used the local mock. Real
+  provider streaming/replay/retries remain unverified.
+- **`clear` and `compact` `agent/created` sources** — no emitting path found in
+  the installed rc.4 packages; fake-context covered only.
+- **Cross-process resume-note dedupe** — not implemented. Each new `dsh`
+  process (fresh start or `--session-id` resume) creates the agent again and
+  injects once for that creation; duplicate avoidance within one process is
+  unit-tested only (and did not arise in W-P02).
+- **PTC program's canonical `value`** — source-confirmed only (see above).
+- **No confined `ctx_execute` runner** — P-04 decision; privileged opt-in
+  refused. Confined path, partial Windows ACL enforcement and approval/deny
+  outcomes remain unproved live.
+- **Black-holed endpoint timeout** — only the immediate unreachable path was
+  live-run in W-P07; hanging-ingest/read-back timeout paths are unit-tested.
+- **Local-mode post-exit recovery** — the Phase 0 in-memory core loses artifacts
+  after process exit (remote mode was used for recovery proof).
+- **Exact tokenizer counts** — schema token figures are `ceil(bytes/4)`
+  estimates, not tokenizer counts.
+- **Approval/deny pre-execute outcomes** and non-local execution hosts
+  (`host: 'bound'`/explicit) — not probed live; the probe never denies.
 
 ### Follow-up evidence files added
+
+Coordinator rc.4 walk evidence (33 raw files + README; committed at `9196778`) is
+under [`evidence/followup-rc4/`](./evidence/followup-rc4/README.md):
+
+- [`evidence/followup-rc4/README.md`](./evidence/followup-rc4/README.md) — walk
+  index and per-walk evidence map (W-P01…W-P07), with limits.
+- `w-p01/` — rc.4 native/PTC/remote baseline observations and mock logs
+  (`native-*`, `ptc-*`, `remote-*`).
+- `w-p02/` — inject observations, `run1.jsonl`/`run2.jsonl` streams, and
+  `inject-mock.jsonl` (`noteSeen` per request).
+- `w-p03/` — remote replacement observations/mock log, `service-verification.json`,
+  `service-search-verification.json`, PTC observations/mock log + durable
+  session event extract, and `failopen-*`.
+- `w-p04/` — `positive-observations.jsonl`, `negative-help.txt`,
+  `negative-normal.txt`, `negative-mock.jsonl`.
+- `w-p05/` — `observations.jsonl` from the default state path.
+- `w-p06/` — `probe-mock.jsonl` and `baseline-mock.jsonl` request 1.
+- `w-p07/` — PTC+remote observations/mock log + service verification, and
+  `wrong-auth-*` / `unreachable-*`.
+
+Walk summaries are in the Agentic OS docs workspace (outside this repository):
+`docs/2026-12-18/WALKS.md`, `WALK-P01.md`…`WALK-P07.md`.
+
+Follow-up lane config files:
 
 - [`evidence/configs/probe-replace.patch.yml`](./evidence/configs/probe-replace.patch.yml)
   — row override enabling `replaceLargeResults` with preview limits (all tools).
