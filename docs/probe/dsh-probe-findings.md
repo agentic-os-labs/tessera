@@ -1366,8 +1366,11 @@ plus the `execToolEnabled is refused — ...` activation error (captured in
 `negative-normal.txt`), **no** `observations.jsonl`/`plugin/apply` was written,
 and mock request 1 offered the **23-tool** baseline list (`apply_patch` …
 `write`) with no `tessera_probe*` or exec tool. The `--help` negative run also
-exited 0 and printed only help (`negative-help.txt`); it did not reach plugin
-activation, so no warning appears there. Evidence:
+exited 0 and produced only help on stdout (`negative-help.txt`); `--help` does
+boot/activate plugins (the positive `--help` run wrote `plugin/apply`, and
+W-P05 `--help` wrote state observations), so in the negative `--help` run the
+refusal warning went to stderr and was not captured in that stdout-only help
+output — the warning is evidenced in `negative-normal.txt`. Evidence:
 [`w-p04/`](./evidence/followup-rc4/w-p04/). **Negative acceptance
 for a rerun:** the probe is not a required startup entry, so the activation
 refusal may surface either as a **nonzero exit** or as an **activation warning

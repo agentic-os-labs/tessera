@@ -40,7 +40,7 @@ Walk summaries are in the Agentic OS workspace docs, **outside this repository**
 
 ### w-p04 — execution/sandbox decision
 - `positive-observations.jsonl` — `executionTool:"disabled"`, `executionDecision:"disabled-by-default"`, reason recorded.
-- `negative-normal.txt`, `negative-mock.jsonl`, `negative-help.txt` — normal mock-backed negative run: `execToolEnabled:true` activation warning (`dsh: warning: 1 entry did not activate` + refusal), exit 0, no `observations.jsonl` (no `plugin/apply`), tool list = 23 baseline tools with no probe/exec tool; the `--help` negative run (`negative-help.txt`) exited 0 and printed only help (no warning, plugin not activated).
+- `negative-normal.txt`, `negative-mock.jsonl`, `negative-help.txt` — normal mock-backed negative run: `execToolEnabled:true` activation warning (`dsh: warning: 1 entry did not activate` + refusal), exit 0, no `observations.jsonl` (no `plugin/apply`), tool list = 23 baseline tools with no probe/exec tool; the `--help` negative run (`negative-help.txt`) exited 0 and printed only help (warning not captured; stdout-only help output).
 
 ### w-p05 — data-directory helper
 - `observations.jsonl` — from `<DSH_HOME>/state/tessera-dsh-probe/observations.jsonl`, `observationDirSource:"dsh-state"`; `TESSERA_PROBE_DIR` unset for this run.
