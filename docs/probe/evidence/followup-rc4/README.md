@@ -16,7 +16,7 @@ Full merged gate reproduced on `ddc2875`: `pnpm build`/`typecheck`/`test` exit 0
 | W-P04 | P-04 | PASS | `executionTool:disabled`; `execToolEnabled:true` refused with warning, no `plugin/apply`, no probe/exec tool offered | `w-p04/` |
 | W-P05 | P-05 | PASS | default observation file under `<DSH_HOME>/state/tessera-dsh-probe`, `observationDirSource:dsh-state` | `w-p05/` |
 | W-P06 | P-06 | PASS | probe adds +2 tools, +1,486 wire schema bytes, +371 estimated tokens vs probe-less baseline | `w-p06/` |
-| W-P07 | P-07 | PASS | PTC+remote `nested:true`, `coreMode:remote`; wrong token → `FORBIDDEN`; unreachable → `UNAVAILABLE` retryable in ~5 s; hooks/report intact | `w-p07/` |
+| W-P07 | P-07 | PASS | PTC+remote `nested:true`, `coreMode:remote`; wrong token → `FORBIDDEN`; unreachable → immediate `fetch failed` (~4 ms tool call) → `UNAVAILABLE` retryable; 5,000 ms timeout not exercised live; hooks/report intact | `w-p07/` |
 
 Walk summaries are in the Agentic OS workspace docs, **outside this repository** (plain paths, not links): `docs/2026-12-18/WALKS.md` (index) and `WALK-P01.md`…`WALK-P07.md`. This directory holds the raw evidence: 33 files under `w-p01/`…`w-p07/` plus this README.
 
@@ -34,13 +34,13 @@ Walk summaries are in the Agentic OS workspace docs, **outside this repository**
 
 ### w-p03 — real content replacement
 - `replace-mock.jsonl`, `replace-observations.jsonl` — `tools/replace` replaced/ingested/remote/recovered 60,000 → pointer 995; model request 2 sees 995; no spill.
-- `service-verification.json`, `service-search-verification.json` — `get` returns 60,000-char block for `art_277cfc8faae86840f4c8f86951b71000`; search finds it.
+- `service-verification.json`, `service-search-verification.json` — `get` returns 60,000-char block for `art_277cfc8faae86840f4c8f86951b71000`; `search` returns that artifact as the top hit (the saved verification has 3 hits, after later runs added artifacts to the same service instance).
 - `ptc-mock.jsonl`, `ptc-observations.jsonl`, `ptc-durable-session-events.txt` — nested `tessera_probe` `isPtc:true` replaced 60,000 → pointer 974 (report pointer 979); durable `tool/ptc-dispatch` copy and inspect output are pointers; outer `run_code` `tools/replace` `replaced:false`, `reason:"tool-not-allowed"` (not replaced by the probe); session extract lines show the `[Tessera artifact]` marker. Local in-memory PTC artifact is gone after process exit.
 - `failopen-mock.jsonl`, `failopen-observations.jsonl` — unreachable remote: `tools/replace` `replaced:false`, `reason:"ingest-failed"`, `errorCode:"UNAVAILABLE"`, `retryable:true`; `pwsh` result kept at 6,002 chars.
 
 ### w-p04 — execution/sandbox decision
 - `positive-observations.jsonl` — `executionTool:"disabled"`, `executionDecision:"disabled-by-default"`, reason recorded.
-- `negative-help.txt`, `negative-normal.txt`, `negative-mock.jsonl` — `execToolEnabled:true` activation warning; no `observations.jsonl` written (no `plugin/apply`); normal run tool list = 23 baseline tools with no probe/exec tool.
+- `negative-normal.txt`, `negative-mock.jsonl`, `negative-help.txt` — normal mock-backed negative run: `execToolEnabled:true` activation warning (`dsh: warning: 1 entry did not activate` + refusal), exit 0, no `observations.jsonl` (no `plugin/apply`), tool list = 23 baseline tools with no probe/exec tool; the `--help` negative run (`negative-help.txt`) exited 0 and printed only help (no warning, plugin not activated).
 
 ### w-p05 — data-directory helper
 - `observations.jsonl` — from `<DSH_HOME>/state/tessera-dsh-probe/observations.jsonl`, `observationDirSource:"dsh-state"`; `TESSERA_PROBE_DIR` unset for this run.
@@ -52,7 +52,7 @@ Walk summaries are in the Agentic OS workspace docs, **outside this repository**
 ### w-p07 — remote-mode edges
 - `ptc-remote-mock.jsonl`, `ptc-remote-observations.jsonl`, `ptc-remote-service-verification.json` — `nested:true`, `coreMode:remote`; artifact `art_bd9753a935feb4d736ee74f37adae855` with `origin.sessionId` matching the DSH agent and source `tool/tessera_probe`.
 - `wrong-auth-mock.jsonl`, `wrong-auth-observations.jsonl` — wrong token: `tessera_probe` error `TesseraError/FORBIDDEN`, retryable false; report still runs; credential absent from observations, DSH output, and mock log.
-- `unreachable-mock.jsonl`, `unreachable-observations.jsonl` — unreachable service: `TesseraError/UNAVAILABLE`, retryable true after ~5 s; report still runs; credential absent.
+- `unreachable-mock.jsonl`, `unreachable-observations.jsonl` — unreachable service: immediate connection failure (`fetch failed`; `tool/execute` enter `2026-12-18T21:05:37.829Z` → exit `21:05:37.833Z`, ~4 ms) → `TesseraError/UNAVAILABLE`, retryable true; report still runs; credential absent. The whole `dsh` invocation took ~5,034 ms; the 5,000 ms timeout was not exercised live.
 
 ## Not proved / limits
 
@@ -62,7 +62,7 @@ Walk summaries are in the Agentic OS workspace docs, **outside this repository**
 - The PTC program's canonical `value` preservation is source-confirmed; the live PTC walk proves the pointer in the durable dispatch log/inspect output and that the outer `run_code` was not replaced by the probe, not an independent read of the program's `value`.
 - No confined `ctx_execute` runner exists (P-04 decision: disabled by default, `true` refused).
 - Exact tokenizer counts were not used; schema token figures are `ceil(bytes/4)` estimates.
-- A black-holed (accept-but-never-respond) endpoint was not live-run; only the immediate unreachable path was walked (W-P07), with hanging-ingest/read-back timeout paths unit-tested.
+- The 5,000 ms `remoteTimeoutMs` timeout path was not exercised live: W-P07's unreachable run failed immediately (`fetch failed`, ~4 ms tool call). A black-holed (accept-but-never-respond) endpoint was not live-run; hanging-ingest/read-back timeout paths are unit-tested.
 - Approval/deny pre-execute outcomes and non-local execution hosts were not probed live.
 - The Phase 0 in-memory store loses artifacts on process exit (local mode); remote mode was used for the post-exit recovery proof.
 - The active desktop profile/installation was untouched; all runs used the isolated temp home.

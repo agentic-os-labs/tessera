@@ -462,8 +462,11 @@ Total: **52 tests across 5 files**.
   worst-case stall is about 2× `remoteTimeoutMs` (ingest + search for the tool;
   ingest + read-back `get` for replacement). The default 5000 ms bounds those
   two-request paths to about 10 s; the client's 30 s default is not used.
-  W-P07's unreachable run returned `UNAVAILABLE` after ~5,034 ms; a
-  black-holed (accept-but-never-respond) endpoint was not live-run — the
+  W-P07's unreachable run failed immediately (`Tessera service is unreachable
+  ... fetch failed`; ~4 ms between `tool/execute` enter/exit, `UNAVAILABLE`,
+  retryable), so the 5,000 ms timeout path was **not exercised live** (the
+  whole `dsh` invocation wall time was ~5,034 ms, not the tool call). A
+  black-holed (accept-but-never-respond) endpoint was not live-run;
   hanging-ingest/read-back timeout paths are unit-tested.
 - PTC nested replacement was live-confirmed in W-P03: `isPtc:true`, pointer
   974, the durable `tool/ptc-dispatch` log copy and inspect output carry the
@@ -476,9 +479,10 @@ Total: **52 tests across 5 files**.
 - Remote mode was live-confirmed only against the local Phase 0 service
   (`node packages/service/lib/cli.js`, in-memory backend, shared test token):
   rc.3 baseline plus W-P01 remote, W-P03 remote replacement, and W-P07
-  PTC+remote, wrong-token (`FORBIDDEN`, non-retryable) and unreachable
-  (`UNAVAILABLE`, retryable) on rc.4. Network/TLS/production auth and any
-  hosted deployment remain unverified.
+  PTC+remote, wrong-token (`FORBIDDEN`, non-retryable) and immediate
+  unreachable (`fetch failed`; `UNAVAILABLE`, retryable, ~4 ms tool call) on
+  rc.4. Network/TLS/production auth and any hosted deployment remain
+  unverified.
 - `clear` and `compact` are in DSH's `SessionStartSource` union, but no live
   creation path in the installed 0.3.0-rc.4 packages was found that emits them
   (the running paths emit `startup`/`resume`, both live-confirmed in W-P02).

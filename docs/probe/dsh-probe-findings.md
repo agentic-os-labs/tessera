@@ -917,10 +917,10 @@ inferred from the other.
 | P-01 | Range kept at `^0.3.0-rc.3` (verified against DSH's evaluator) + package-manifest guard test; version claims updated; rc.4 rerun commands + plans added | typecheck/test/build; semver-evaluator check (below); `tests/package.test.ts` | **PASS (W-P01)** — rc.4 native 60,000→49,932; PTC outer 49,912; remote artifact `art_0b4099da…` searchable; `executionTool:disabled`; `dsh plugin add` accepted the engines range |
 | P-02 | Config-gated, bounded, exception-safe `Agent.inject` resume note on `agent/created`; per-instance duplicate avoidance; injection outcome recorded; model-visible proof via mock user-message previews | 5 fake-context tests; mock server precedence/redaction discipline; typecheck/test/build | **PASS (W-P02)** — `agent/created` startup + resume each `injected:true`; note visible in mock requests 1 and 3; baseline absent |
 | P-03 | Config-gated real `post-execute` content replacement: ingest complete text → verify read-back → strictly bounded pointer; fail-open; never `value`; PTC value safe; spill cooperation; typed read-back failure; remote timeout wiring | 8 fake-context tests + 4 review-fix tests (allowlist semantics, pointer bound, multi-block counts, empty-callId dedupe, read-back recovery, remote timeout); typecheck/test/build | **PASS (W-P03)** — remote pointer 995, original 60,000 via service `get`; PTC variant `isPtc:true` pointer 974; fail-open keeps 6,002-char original |
-| P-04 | Decision: no execution tool; `execToolEnabled` disabled by default and `true` refused; rationale recorded | 2 fake-context tests; source read of `dsh-sandbox`, `dsh-sandbox-policy`, `dsh-ptc-runtime`; typecheck/test/build | **PASS (W-P04)** — `executionTool:disabled`; `execToolEnabled:true` refused with warning (exit 0), no `plugin/apply`, 23-tool baseline list, no probe/exec tool |
+| P-04 | Decision: no execution tool; `execToolEnabled` disabled by default and `true` refused; rationale recorded | 2 fake-context tests; source read of `dsh-sandbox`, `dsh-sandbox-policy`, `dsh-ptc-runtime`; typecheck/test/build | **PASS (W-P04)** — `executionTool:disabled`; `execToolEnabled:true` refused with warning (exit 0) in the normal negative run (`--help` negative printed only help), no `plugin/apply`, 23-tool baseline list, no probe/exec tool |
 | P-05 | Default observation state path resolved under `<DSH_HOME>/state/tessera-dsh-probe` (mirrors `dsh-home-paths`); `observationDir`/`TESSERA_PROBE_DIR` overrides kept; source recorded | 2 tests (resolution + real write); typecheck/test/build | **PASS (W-P05)** — default file `<DSH_HOME>/state/tessera-dsh-probe/observations.jsonl`, `observationDirSource:dsh-state` |
 | P-06 | Probe tool schema cost measurement at apply/report; mock server logs actual request tool-schema bytes; payload-delta method | 1 integration + 4 unit tests + 2 manifest guards; typecheck/test/build | **PASS (W-P06)** — probe 25 tools / 23,660 B / 5,915 est; baseline 23 / 22,174 B / 5,544 est; delta +2 / +1,486 B / +371 est |
-| P-07 | PTC nested calls use the same remote bridge (`nested` recorded); typed `TesseraError` fields recorded; remote timeout wired; replacement fail-open on remote failure; wrong-token/unreachable/PTC-remote commands | 3 fake-context tests + timeout tests; typecheck/test/build | **PASS (W-P07)** — PTC+remote nested `art_bd9753a9…`; wrong token `FORBIDDEN`; unreachable `UNAVAILABLE` ~5,034 ms; report intact; credential absent |
+| P-07 | PTC nested calls use the same remote bridge (`nested` recorded); typed `TesseraError` fields recorded; remote timeout wired; replacement fail-open on remote failure; wrong-token/unreachable/PTC-remote commands | 3 fake-context tests + timeout tests; typecheck/test/build | **PASS (W-P07)** — PTC+remote nested `art_bd9753a9…`; wrong token `FORBIDDEN`; unreachable immediate `fetch failed` → `UNAVAILABLE`/retryable (~4 ms tool call; timeout path not exercised live); report intact; credential absent |
 
 ### P-01 — engines range and rc.4 re-verification
 
@@ -1360,12 +1360,15 @@ Test-Path (Join-Path $env:TESSERA_PROBE_DIR 'observations.jsonl')   # expect Fal
 
 **W-P04 observed (PASS):** the positive `plugin/apply` records
 `executionTool: "disabled"`, `executionDecision: "disabled-by-default"` and the
-refusal reason; the negative runs (`--help` and the normal mock-backed run)
-exited **0** with `dsh: warning: 1 entry did not activate` plus the
-`execToolEnabled is refused — ...` activation error on stderr, wrote **no**
-`observations.jsonl`/`plugin/apply`, and mock request 1 offered the **23-tool**
-baseline list (`apply_patch` … `write`) with no `tessera_probe*` or exec tool.
-Evidence: [`w-p04/`](./evidence/followup-rc4/w-p04/). **Negative acceptance
+refusal reason. In the normal mock-backed negative run the probe entry did not
+activate: exit **0**, stderr carried `dsh: warning: 1 entry did not activate`
+plus the `execToolEnabled is refused — ...` activation error (captured in
+`negative-normal.txt`), **no** `observations.jsonl`/`plugin/apply` was written,
+and mock request 1 offered the **23-tool** baseline list (`apply_patch` …
+`write`) with no `tessera_probe*` or exec tool. The `--help` negative run also
+exited 0 and printed only help (`negative-help.txt`); it did not reach plugin
+activation, so no warning appears there. Evidence:
+[`w-p04/`](./evidence/followup-rc4/w-p04/). **Negative acceptance
 for a rerun:** the probe is not a required startup entry, so the activation
 refusal may surface either as a **nonzero exit** or as an **activation warning
 naming `tessera_probe`/`execToolEnabled`/refused with exit 0** — accept either,
@@ -1604,21 +1607,26 @@ $env:TESSERA_PROBE_LLM_KEY = 'probe-dummy-key'
 dsh --profile probe --patch (Join-Path $cfg 'mock-profile.patch.yml') --json "Run the Tessera probe and report the result." > (Join-Path $root 'p07-unreachable.jsonl')
 ```
 
-Accept: tool error `UNAVAILABLE` (the probe's `remoteTimeoutMs`, default 5000
-ms, bounds any timeout path; unreachable loopback usually fails immediately);
-observations `tool/execute` exit `errorName: "TesseraError"`, `errorCode:
-"UNAVAILABLE"`, `retryable: true`; report still succeeds with `coreMode:
-remote`; host hooks unaffected. For the replacement fail-open live path, use
-the `replace-failopen-plan.json` recipe in P-03 with `probe-replace.patch.yml`
-and this unreachable URL (fresh mock again).
+Accept: immediate connection failure (or a timeout bounded by the probe's
+`remoteTimeoutMs`, default 5000 ms); `tool/execute` exit `errorName:
+"TesseraError"`, `errorCode: "UNAVAILABLE"`, `retryable: true`; report still
+succeeds with `coreMode: remote`; host hooks unaffected. For the replacement
+fail-open live path, use the `replace-failopen-plan.json` recipe in P-03 with
+`probe-replace.patch.yml` and this unreachable URL (fresh mock again).
 
 Observed in W-P07(c): `TESSERA_PROBE_URL=http://127.0.0.1:8799` (no listener),
-token `unreachable-token-xyz`; exit 0, elapsed **5,034 ms**; `tool/execute`
-exit `ok:false`, `errorName:"TesseraError"`, `errorCode:"UNAVAILABLE"`,
+token `unreachable-token-xyz`; exit 0. The failure was an **immediate
+connection failure**, not a timeout: `tool/execute` enter
+`2026-12-18T21:05:37.829Z` → exit `2026-12-18T21:05:37.833Z` (**~4 ms**), error
+`Tessera service is unreachable while calling "ingest": fetch failed`,
+`ok:false`, `errorName:"TesseraError"`, `errorCode:"UNAVAILABLE"`,
 `retryable:true`; `tessera_probe_report` still ran; credential absent from
-observations. Not live-run: a black-holed (accept-but-never-respond) endpoint
-— only the immediate unreachable path was walked; the hanging-ingest/read-back
-timeout paths are unit-tested.
+observations. The probe's 5,000 ms `remoteTimeoutMs` timeout path was **not
+exercised live** by this run; hanging-ingest/read-back timeouts are
+unit-tested, and a black-holed (accept-but-never-respond) endpoint was not
+live-run. (The whole `dsh` invocation wall time recorded in `WALK-P07.md` was
+~5,034 ms; that is process wall time, not the tool call and not
+`remoteTimeoutMs`.)
 
 ### Live-confirmed vs source-confirmed vs unverified (follow-up rows)
 
@@ -1644,7 +1652,7 @@ raw evidence [`evidence/followup-rc4/`](./evidence/followup-rc4/README.md)):
   `recoveredChars:60000`, `originalChars:60000`, `pointerChars:995`, artifact
   `art_277cfc8faae86840f4c8f86951b71000`; `tools/result` and mock request 2 see
   the 995-char pointer (no spill); service `get` returns the 60,000-char block,
-  `search` finds the artifact. PTC + local replacement: nested `tessera_probe`
+  `search` returns it as the top hit. PTC + local replacement: nested `tessera_probe`
   `isPtc:true`, `pointerChars:974` (report 979); durable `tool/ptc-dispatch`
   copy and inspect output are pointers; outer `run_code` not replaced
   (`replaced:false`, `reason:"tool-not-allowed"`); local in-memory artifact gone
@@ -1652,10 +1660,11 @@ raw evidence [`evidence/followup-rc4/`](./evidence/followup-rc4/README.md)):
   `tools/replace` `replaced:false`, `reason:"ingest-failed"`,
   `errorCode:"UNAVAILABLE"`, `retryable:true`; `pwsh` 6,002-char original kept.
 - **W-P04 (P-04):** `plugin/apply` `executionTool:"disabled"`,
-  `executionDecision:"disabled-by-default"`; `execToolEnabled:true` refused
-  with activation warning (`dsh: warning: 1 entry did not activate` + refusal
-  error), exit 0, no `plugin/apply`/observations, 23-tool baseline list with no
-  probe/exec tool.
+  `executionDecision:"disabled-by-default"`; in the normal negative run
+  `execToolEnabled:true` was refused with an activation warning (`dsh:
+  warning: 1 entry did not activate` + refusal error in `negative-normal.txt`),
+  exit 0, no `plugin/apply`/observations, 23-tool baseline list with no
+  probe/exec tool (the `--help` negative run printed only help, exit 0).
 - **W-P05 (P-05):** `TESSERA_PROBE_DIR` unset and no `observationDir`; file
   under `<DSH_HOME>/state/tessera-dsh-probe/observations.jsonl`;
   `observationDirSource:"dsh-state"`.
@@ -1667,9 +1676,11 @@ raw evidence [`evidence/followup-rc4/`](./evidence/followup-rc4/README.md)):
   `ok:true`, artifact `art_bd9753a935feb4d736ee74f37adae855`, session
   `session-c9dbb75b-191c-4eed-b48c-67a8cd5c34f2`, source `tool/tessera_probe`;
   wrong token → `TesseraError` `FORBIDDEN`, `retryable:false`, report still
-  runs, exit 0; unreachable service → `TesseraError` `UNAVAILABLE`,
-  `retryable:true`, ~5,034 ms; credential absent from observations, DSH output
-  and mock log; host hooks intact.
+  runs, exit 0; unreachable service → immediate `fetch failed` (~4 ms between
+  `tool/execute` enter/exit) → `TesseraError` `UNAVAILABLE`, `retryable:true`
+  (the 5,000 ms timeout path was not exercised live; whole `dsh` invocation
+  ~5,034 ms); credential absent from observations, DSH output and mock log;
+  host hooks intact.
 
 **Source-confirmed on DSH 0.3.0-rc.4 (read-only):** `Agent.inject(UserMessage)`
 shape and `agent/created` payload/source union; `UserMessage` structural shape
@@ -1707,8 +1718,10 @@ timeout wiring, manifest guard); see `packages/dsh/README.md` and the tests;
 - **No confined `ctx_execute` runner** — P-04 decision; privileged opt-in
   refused. Confined path, partial Windows ACL enforcement and approval/deny
   outcomes remain unproved live.
-- **Black-holed endpoint timeout** — only the immediate unreachable path was
-  live-run in W-P07; hanging-ingest/read-back timeout paths are unit-tested.
+- **`remoteTimeoutMs` timeout path** — W-P07's unreachable run failed
+  immediately (`fetch failed`, ~4 ms tool call), so the 5,000 ms timeout was
+  not exercised live; a black-holed (accept-but-never-respond) endpoint was not
+  live-run, and hanging-ingest/read-back timeout paths are unit-tested.
 - **Local-mode post-exit recovery** — the Phase 0 in-memory core loses artifacts
   after process exit (remote mode was used for recovery proof).
 - **Exact tokenizer counts** — schema token figures are `ceil(bytes/4)`
