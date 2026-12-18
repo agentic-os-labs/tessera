@@ -1,0 +1,134 @@
+# Tessera architecture — Phase 0 working notes
+
+**Date:** 18 December 2026  
+**Status:** Phase 0 implementation notes; evolves with the approved v3 build plan.
+
+The plan of record is the Agentic OS design doc **Tessera build plan v3** (`docs/2026-12-18/2026-12-18-tessera-build-plan-v3.md` in the `agenticos` workspace). This file records how the Phase 0 repository binds that plan to concrete packages and contracts.
+
+## 1. One product, one core, local and cloud modes
+
+```text
+Harness adapters (first: DSH)
+        |
+        +-- local mode:  adapter -> Tessera core in-process -> local store ports
+        |
+        +-- cloud mode:  adapter -> Remote client -> Tessera service -> core -> hosted store ports
+```
+
+Tessera Local is the embedded/private edition. Tessera Cloud is the committed extension for shared workspaces, cross-agent/harness context, sync, trace history and analytics. Both implement the same `Tessera` operation contract.
+
+## 2. Package boundaries
+
+| Package | Owns | Must not contain |
+|---|---|---|
+| `@agenticos/tessera-core` | Domain model, operations, ports, hashing/chunking helpers, Phase 0 in-memory reference | DSH/Cordis, a database engine, a cloud provider SDK, model-vendor code |
+| `@agenticos/tessera-service` | HTTP transport, auth/workspace policy edge (stub in Phase 0) and service composition | Harness-specific behaviour |
+| `@agenticos/tessera-client` | Remote implementation of `Tessera` over the versioned HTTP API | Core business rules duplicated from the service |
+| `@agenticos/tessera-dsh` | DSH tools/hooks/session mapping/packaging | Core store or search implementation |
+
+`scripts/check-boundary.mjs` enforces the core side. Core currently has **zero runtime dependencies**.
+
+## 3. Cloud-shaped core decisions
+
+### 3.1 Async, transport-neutral operations
+
+`Tessera` in `packages/core/src/operations.ts` is the single operation contract:
+
+- ingest
+- get
+- search
+- saveCheckpoint
+- loadCheckpoint
+- record
+- stats
+- doctor
+- purge
+- analyze
+
+All requests and results are plain JSON-safe DTOs. No SQLite row, native handle or host object appears in the signature. The in-process core and the remote client both implement this interface.
+
+**Decision refinement vs v3 §6:** v3 sketched `analyze(request, runner)`. The concrete contract is `analyze(request)` with `Runner` supplied to the core assembly as a port. Passing a `Runner` object across a remote call would not be transport-neutral and would let a client supply arbitrary execution. The service owns its runner; a local adapter configures a host-confined runner. If no runner is configured, the operation fails with `RUNNER_UNAVAILABLE`.
+
+### 3.2 Stable identity
+
+- `contentHash` = SHA-256 of the canonical content representation.
+- `artifactId` = `art_` + first 32 hex chars of `SHA-256(workspaceId + NUL + contentHash)`.
+- Identical content in the same workspace deduplicates to the same artifact ID, including across independent stores/machines using the same workspace ID.
+- The same content in two different workspaces gets different artifact IDs and separate content records, so a shared store does not leak cross-workspace existence through content dedupe.
+- Workspace, session and principal IDs are explicit strings supplied by the caller/adapter. The core does not generate them from process state.
+
+### 3.3 Content blocks
+
+Harness-neutral blocks are `text`, `data` (structured JSON) and `binary` (reference metadata only). The core preserves all three. It indexes text and structured data into chunks; binary blocks are stored by reference and not indexed. Attachment bytes remain owned by the host/content provider.
+
+### 3.4 Ingestion-before-visible
+
+Phase 0 in-memory core order:
+
+1. put immutable content;
+2. index chunks;
+3. save artifact metadata (`searchable: true`);
+4. append change record and ledger entry.
+
+A returned pointer exists only after content and index are committed. Search is derived data. Phase 1's production store will use a database transaction/outbox and idempotent ingestion protocol; the port set will be refined to express that without changing the user-visible invariant.
+
+### 3.5 Checkpoints and provenance
+
+- Checkpoints are session-scoped and revisioned.
+- A write must present the current `expectedRevision` when a checkpoint exists; a missing/stale revision returns `CONFLICT`. No silent lost update.
+- Checkpoint items carry optional `EvidenceRef` locators: `artifactId`, optional `chunkId`, `blockIndex`, path and Unicode code-point offsets, plus a note.
+- Search hits carry `sourcePath`, `start` and `end` so evidence can later point back to original content.
+
+### 3.6 Ledger honesty
+
+Ledger entries keep separate fields for:
+
+- original and displayed bytes,
+- estimated avoided tokens (gross),
+- estimated retrieval tokens (cost),
+- host-reported usage (input/output/cache tokens), stored as `usage` entries.
+
+`stats()` reports avoided gross, retrieval cost and net separately. It never labels estimated result reduction as actual model usage.
+
+### 3.7 Change log and tombstones
+
+Every ingest, checkpoint save and purge appends a per-workspace ordered `ChangeRecord` with a monotonic `sequence`. Purge writes an `artifact.purged` tombstone. This is the seam for later local-to-cloud sync and audit; Phase 0 does not implement replication.
+
+### 3.8 Purge and scope
+
+Phase 0 purge removes artifacts by explicit IDs, by `before` timestamp or by explicit `everything: true`; `dryRun` reports the intended count without changing data. The service auth stub is not production authorization; membership/role policy and full workspace isolation belong to the cloud service phase (G3).
+
+## 4. DSH adapter position
+
+DSH-specific concerns remain in `@agenticos/tessera-dsh`:
+
+- native tools and hooks;
+- session → working directory → workspace mapping;
+- capture/replace policy relative to the built-in spill pipeline;
+- PTC dispatch log capture;
+- resume note injection;
+- execution through a confined host runner;
+- plugin configuration and packaging.
+
+Phase 0 probe details and live findings are in `docs/probe/` and the Agentic OS precheck note (`2026-12-18-dsh-feasibility-precheck.md`).
+
+## 5. Phase 0 reference implementation vs production
+
+`createInMemoryTessera()` is a deliberate Phase 0 contract exerciser and smoke backend. It is **not** the production local engine:
+
+- no SQLite/FTS5 persistence, migrations, WAL or crash recovery;
+- simple substring/token search, not FTS5 ranking;
+- no transactions/outbox across ports;
+- no encryption, retention jobs or sync replication.
+
+The production local store (`store-sqlite`), service hardening and sync arrive in later phases. Keeping the reference implementation small lets the operation contract, error taxonomy and remote client be tested now without pretending the persistence problem is solved.
+
+## 6. Open decisions to close in later phases
+
+- Hosted database, object storage, search engine and deployment topology.
+- Authentication provider and workspace membership model.
+- Ingestion transaction/outbox design for the hosted store.
+- Bidirectional sync protocol, conflict policy and deletion propagation.
+- Local SQLite schema and migration strategy.
+- Token estimation strategy and exact performance budgets.
+- DSH execution runner selection (native PTC runtime vs sandbox+subprocess vs disabled-by-default privileged mode).

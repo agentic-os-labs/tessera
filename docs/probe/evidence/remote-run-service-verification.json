@@ -1,0 +1,88 @@
+{
+  "checkedAt": "2026-12-18T15:39:20.454Z",
+  "serviceUrl": "http://127.0.0.1:8797",
+  "tokenRecorded": false,
+  "dsh": {
+    "agentId": "session-1014c805-49b7-403e-b043-152f328511fb",
+    "callId": "call_chatcmpl-probe-1",
+    "artifactId": "art_9b21830299b8fc18640e3a03f2341c3b"
+  },
+  "http": {
+    "searchStatus": 200,
+    "getStatus": 200
+  },
+  "search": {
+    "ok": true,
+    "hits": [
+      {
+        "chunkId": "art_9b21830299b8fc18640e3a03f2341c3b:0",
+        "artifactId": "art_9b21830299b8fc18640e3a03f2341c3b",
+        "sessionId": "session-1014c805-49b7-403e-b043-152f328511fb",
+        "ordinal": 0,
+        "score": 5,
+        "snippet": "remote hello from dsh probe",
+        "sourcePath": [
+          "blocks",
+          0
+        ],
+        "start": 0,
+        "end": 27,
+        "source": {
+          "kind": "tool",
+          "name": "tessera_probe",
+          "callId": "call_chatcmpl-probe-1"
+        },
+        "createdAt": "2026-12-18T15:38:32.855Z"
+      }
+    ],
+    "truncated": false
+  },
+  "get": {
+    "ok": true,
+    "artifact": {
+      "id": "art_9b21830299b8fc18640e3a03f2341c3b",
+      "workspaceId": "ws_dsh_probe",
+      "contentHash": "d3466a98493bfe33a3a7c4f145e86a084043212cbf3934ac326f7933f7a35892",
+      "byteSize": 27,
+      "estimatedTokens": 7,
+      "blockKinds": [
+        "text"
+      ],
+      "hasStructuredData": false,
+      "hasBinary": false,
+      "origin": {
+        "workspaceId": "ws_dsh_probe",
+        "sessionId": "session-1014c805-49b7-403e-b043-152f328511fb",
+        "principalId": "dsh_probe",
+        "source": {
+          "kind": "tool",
+          "name": "tessera_probe",
+          "callId": "call_chatcmpl-probe-1"
+        },
+        "createdAt": "2026-12-18T15:38:32.855Z"
+      },
+      "searchable": true,
+      "createdAt": "2026-12-18T15:38:32.855Z"
+    },
+    "blocks": [
+      {
+        "kind": "text",
+        "text": "remote hello from dsh probe"
+      }
+    ],
+    "totalBlocks": 1,
+    "truncated": false
+  },
+  "assertions": {
+    "artifactFoundBySearch": true,
+    "searchHits": 1,
+    "artifactIdMatches": true,
+    "sessionIdMatches": true,
+    "principalId": "dsh_probe",
+    "sourceName": "tessera_probe",
+    "sourceCallId": "call_chatcmpl-probe-1",
+    "sourceCallIdMatches": true,
+    "contentTextMatches": true,
+    "searchable": true
+  }
+}

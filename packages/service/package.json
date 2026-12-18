@@ -1,0 +1,32 @@
+{
+  "name": "@agenticos/tessera-service",
+  "version": "0.0.1",
+  "description": "Minimal authenticated HTTP JSON service exposing the Tessera operations (Phase 0 smoke).",
+  "license": "MIT",
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node lib/cli.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@agenticos/tessera-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

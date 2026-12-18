@@ -1,0 +1,22 @@
+# Tessera DSH probe bundle layer.
+#
+# The row is installed into an isolated profile; it inserts one host-only
+# plugin that registers the tessera_probe and tessera_probe_report tools and
+# observes the tool/agent hooks. No config is required: observations go to
+# $TESSERA_PROBE_DIR/observations.jsonl when that variable is set, otherwise
+# to <os tmpdir>/tessera-dsh-probe/observations.jsonl.
+#
+# Local in-memory core mode is the default. Optional remote mode uses the
+# Tessera HTTP service: set BOTH remoteUrl and remoteToken here (or
+# TESSERA_PROBE_URL and TESSERA_PROBE_TOKEN in the environment). Prefer the
+# environment for the token; never commit a real token. If only one half is
+# supplied the probe stays local and records a remoteWarning in plugin/apply.
+- insert:
+    - id: tessera-dsh-probe
+      name: '@agenticos/tessera-dsh'
+      config:
+        captureArguments: true
+        observeOuter: true
+        observeResult: true
+        # remoteUrl: http://127.0.0.1:8797
+        # remoteToken: !!js process.env.TESSERA_PROBE_TOKEN || null

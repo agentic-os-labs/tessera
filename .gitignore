@@ -1,0 +1,11 @@
+node_modules/
+lib/
+dist/
+*.tsbuildinfo
+.tessera/
+.data/
+coverage/
+.env
+.env.*
+!.env.example
+*.tgz

@@ -1,0 +1,10 @@
+[session] keys=type,version,id,createdAt,cwd,isSeeded,delegationDepth id=session-bd152243-3701-428f-8fca-b42c0b11cf34
+[tool/call] name=run_code callId=call_chatcmpl-probe-1
+[tool/ptc-dispatch-start] name=tessera_probe subCallId=call_chatcmpl-probe-1:ptc:1
+[tool/ptc-dispatch] name=tessera_probe subCallId=call_chatcmpl-probe-1:ptc:1 isError=false blocks=text:49932 textLen=49932
+  tail: xxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n(Omitted 10308 bytes. Full formatted result stored at: C:\Users\TOMSEB~1\AppData\Local\Temp\dsh-spill-T7qDGC\session-c334b9decb47\b68f4439b2da-tessera_probe.txt. Use read with offset/limit, or grep this path to search within it.)
+[tool/ptc-dispatch-start] name=tessera_probe_report subCallId=call_chatcmpl-probe-1:ptc:2
+[tool/ptc-dispatch] name=tessera_probe_report subCallId=call_chatcmpl-probe-1:ptc:2 isError=false blocks=text:3155 textLen=3155
+  tail: ion changed=false blocks=text textLengths=60000 firstSpill=false anySpill=false\n  #18 tools/pre-execute[default] pre-execute enter tool=tessera_probe_report args={"limit":40}\n  #19 tools/pre-execute[default] pre-execute decision=allow tool=tessera_probe_report
+[tool/result] callId=call_chatcmpl-probe-1 blocks=text:49912 textLen=49912
+  tail: forcement is partial on this host.\n\n(Omitted 13529 bytes. Full formatted result stored at: C:\Users\TOMSEB~1\AppData\Local\Temp\dsh-spill-T7qDGC\session-c334b9decb47\7109a41b3465-run_code.txt. Use read with offset/limit, or grep this path to search within it.)

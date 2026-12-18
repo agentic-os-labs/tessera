@@ -1,0 +1,27 @@
+# Isolated test-profile overlay: route the agent at a local mock LLM server.
+# Applied only with `dsh --profile probe --patch <this file>`; the regular
+# desktop profile is never touched.
+- id: llm-pi-ai
+  name: '@deepseek-ai/dsh-llm-pi-ai'
+  config:
+    providers:
+      probe-local:
+        displayName: Probe Local Mock
+        apiKeyEnv: TESSERA_PROBE_LLM_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:17991/v1
+        models:
+          - id: probe-model
+            name: Probe Mock Model
+            contextWindow: 100000
+            maxTokens: 4096
+            input:
+              - text
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: probe-local
+    model: probe-model
+- id: session-title-llm
+  name: '@deepseek-ai/dsh-session-title-first-prompt-llm'
+  disabled: true
