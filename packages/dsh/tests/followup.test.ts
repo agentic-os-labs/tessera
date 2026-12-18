@@ -230,7 +230,7 @@ describe('P-02 agent.inject resume note', () => {
     });
   });
 
-  it('is idempotent per agent id: repeated creation does not inject a duplicate note', () => {
+  it('is duplicate-free per agent id within one plugin instance: repeated creation does not inject a second note', () => {
     const ctx = new FakeContext();
     applyProbe(ctx, { observationDir: dir, injectResumeNote: true });
     const listener = ctx.createdListener();

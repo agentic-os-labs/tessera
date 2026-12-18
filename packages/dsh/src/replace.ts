@@ -28,7 +28,14 @@ import type { ContentBlockLike, PostToolDecisionLike, ToolExecutionLike, ToolExe
 
 /** Prefix of a pointer block; also used to recognize an already-replaced result. */
 export const POINTER_MARKER = '[Tessera artifact]';
+/** Fixed overhead allowance above the preview; the whole pointer is bounded by `previewChars + this`. */
+export const POINTER_OVERHEAD_MAX_CHARS = 1024;
 const MAX_TRACKED_CALLS = 10_000;
+const MAX_TOOL_FIELD_CHARS = 80;
+const MAX_CALL_ID_FIELD_CHARS = 160;
+const MAX_ID_FIELD_CHARS = 96;
+const MAX_URL_FIELD_CHARS = 200;
+const MAX_MODE_FIELD_CHARS = 16;
 
 export interface ResultReplacementConfig {
   readonly enabled: boolean;
@@ -132,17 +139,35 @@ interface PointerMeta {
   readonly previewChars: number;
 }
 
-/** Build the bounded model-facing pointer/preview returned after ingest succeeds. */
+/** Bound one identifier-like pointer field strictly to `max` code units. */
+function boundField(value: string, max: number): string {
+  return boundText(value.replace(/\s+/g, ' ').trim(), max);
+}
+
+/**
+ * Build the bounded model-facing pointer/preview returned after ingest succeeds.
+ * Every interpolated field is bounded and the whole block is capped at
+ * `previewChars + POINTER_OVERHEAD_MAX_CHARS`, so an oversized tool name,
+ * call id, or remote URL can never inflate the model-facing result.
+ */
 export function buildPointerContent(meta: PointerMeta): ContentBlockLike[] {
+  const tool = boundField(meta.tool || 'tool', MAX_TOOL_FIELD_CHARS);
+  const callId = boundField(meta.callId, MAX_CALL_ID_FIELD_CHARS);
+  const artifactId = boundField(meta.artifactId, MAX_ID_FIELD_CHARS);
+  const workspaceId = boundField(meta.workspaceId, MAX_ID_FIELD_CHARS);
+  const mode = boundField(meta.mode, MAX_MODE_FIELD_CHARS);
+  const remoteUrl = boundField(meta.remoteUrl, MAX_URL_FIELD_CHARS);
+  const preview = boundText(meta.preview, meta.previewChars);
+  const maxChars = meta.previewChars + POINTER_OVERHEAD_MAX_CHARS;
   const lines = [
-    `${POINTER_MARKER} The complete result of tool "${meta.tool || 'tool'}"${meta.callId.length > 0 ? ` (call ${meta.callId})` : ''} was ingested into Tessera.`,
-    `artifact: ${meta.artifactId} workspace=${meta.workspaceId} mode=${meta.mode}${meta.remoteUrl.length > 0 ? ` url=${meta.remoteUrl}` : ''}`,
+    `${POINTER_MARKER} The complete result of tool "${tool}"${callId.length > 0 ? ` (call ${callId})` : ''} was ingested into Tessera.`,
+    `artifact: ${artifactId} workspace=${workspaceId} mode=${mode}${remoteUrl.length > 0 ? ` url=${remoteUrl}` : ''}`,
     `stored: ${meta.originalChars} chars across ${meta.blockCount} text block(s), ${meta.originalBytes} UTF-8 bytes; searchable=true; recovery verified=true`,
     `preview (first ${meta.previewChars} chars):`,
-    meta.preview,
-    `Retrieve the complete result with Tessera (artifact ${meta.artifactId}, workspace ${meta.workspaceId}): search for it or call get on the artifact.`,
+    preview,
+    `Retrieve the complete result with Tessera (artifact ${artifactId}, workspace ${workspaceId}): search for it or call get on the artifact.`,
   ];
-  return [{ type: 'text', text: lines.join('\n') }];
+  return [{ type: 'text', text: boundText(lines.join('\n'), maxChars) }];
 }
 
 /**
@@ -193,10 +218,14 @@ export function createResultReplacer(
       if (totalChars < config.minChars) return skip('below-threshold', { originalChars: totalChars, minChars: config.minChars });
       const combined = texts.join('\n');
       if (combined.startsWith(POINTER_MARKER)) return skip('already-pointer');
-      const key = `${agentId}\u0000${callId}\u0000${tool}`;
-      if (replacedCalls.has(key)) return skip('duplicate-call');
+      // Only a non-empty callId can identify a call across invocations; an
+      // empty callId must not collapse two distinct calls into one dedupe key.
+      const key = callId.length > 0 ? `${agentId}\u0000${callId}\u0000${tool}` : '';
+      if (key.length > 0 && replacedCalls.has(key)) return skip('duplicate-call');
 
-      const originalBytes = Buffer.byteLength(combined, 'utf8');
+      // Counts describe the stored blocks exactly: chars and UTF-8 bytes are
+      // both sums over blocks (no separator bytes invented by the preview join).
+      const originalBytes = texts.reduce((total, text) => total + Buffer.byteLength(text, 'utf8'), 0);
       const baseMeta = {
         tool,
         callId,
@@ -236,8 +265,13 @@ export function createResultReplacer(
         return skip('verification-failed', {
           ...baseMeta,
           artifactId: capture.artifactId,
+          recovered: false,
           recoveredChars: capture.recoveredChars,
           recoveredBlocks: capture.recoveredBlocks,
+          recoveryError: capture.recoveryError,
+          recoveryErrorName: capture.recoveryErrorName,
+          recoveryErrorCode: capture.recoveryErrorCode,
+          recoveryRetryable: capture.recoveryRetryable,
           mode: capture.mode,
           durationMs: Date.now() - startedAt,
         });
@@ -257,7 +291,7 @@ export function createResultReplacer(
         preview,
         previewChars: Math.min(preview.length, config.previewChars),
       });
-      remember(key);
+      if (key.length > 0) remember(key);
       deps.record('tools/replace', () => ({
         ...base,
         replaced: true,

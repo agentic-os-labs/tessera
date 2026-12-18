@@ -56,6 +56,29 @@ function readBody(req) {
   });
 }
 
+/** Bounded per-user-message preview length recorded in the mock request log. */
+const USER_MESSAGE_PREVIEW_CHARS = 320;
+
+/** Extract text from an OpenAI chat message content (string or content-block array). */
+function contentText(content) {
+  try {
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) {
+      return content
+        .map((block) => {
+          if (typeof block === 'string') return block;
+          if (block !== null && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string') return block.text;
+          return '';
+        })
+        .filter((text) => text.length > 0)
+        .join('\n');
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 function chunk(id, model, delta, finishReason = null) {
   return {
     id,
@@ -154,6 +177,12 @@ const server = createServer(async (req, res) => {
     const toolSchemaTotalBytes = toolSchemas.reduce((total, entry) => total + entry.bytes, 0);
     const messages = Array.isArray(body.messages) ? body.messages : [];
     const roles = messages.map((m) => m.role);
+    // W-P02: record bounded user-message text previews so the coordinator can
+    // prove an injected resume note actually reached the model request. The
+    // Authorization header and token are never logged.
+    const userMessageTexts = messages
+      .filter((m) => m.role === 'user')
+      .map((m) => contentText(m.content).slice(0, USER_MESSAGE_PREVIEW_CHARS));
     const toolMessages = messages.filter((m) => m.role === 'tool');
     const lastTool = toolMessages.at(-1);
     log({
@@ -168,6 +197,8 @@ const server = createServer(async (req, res) => {
       toolSchemaEstimateMethod: 'utf8-bytes-div-4',
       probeToolSchemas,
       roles,
+      userMessageCount: userMessageTexts.length,
+      userMessageTexts,
       toolResultCount: toolMessages.length,
       lastToolPreview: lastTool === undefined ? undefined : String(lastTool.content ?? '').slice(0, 240),
       lastToolChars: lastTool === undefined ? undefined : String(lastTool.content ?? '').length,

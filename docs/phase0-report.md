@@ -64,7 +64,13 @@ Full detail: [`docs/architecture.md`](./architecture.md).
 
 ---
 
-## 4. Verification run (all commands exit 0)
+## 4. Verification run (original pre-follow-up full gate, DSH 0.3.0-rc.3; all commands exit 0)
+
+> This table is the original pre-follow-up full-gate run: `packages/dsh` had 17
+> tests and the build produced 81,686 bytes at that point. The follow-up lane's
+> scoped verification (52 dsh tests, 107,855-byte build, review-fix delta) is
+> in **§4.1** and supersedes these counts for the current tree; the full root
+> gate on the merged revision is still coordinator-owned.
 
 ```powershell
 cd C:\Workspace\agenticos\tessera
@@ -72,7 +78,7 @@ pnpm build
 pnpm test
 ```
 
-Results:
+Results (original run):
 
 | Suite | Tests | Result |
 |---|---:|---|
@@ -101,9 +107,17 @@ could resolve their `lib/`):
 | `pnpm --filter @agenticos/tessera-core build` | 0 | prerequisite generated `lib/` (no source change) |
 | `pnpm --filter @agenticos/tessera-client build` | 0 | prerequisite generated `lib/` (no source change) |
 | `pnpm --filter @agenticos/tessera-dsh typecheck` | 0 | clean |
-| `pnpm --filter @agenticos/tessera-dsh test` | 0 | `Test Files 3 passed (3)`, `Tests 42 passed (42)` (17 existing + 21 follow-up + 4 schema-cost); 21 new fake-context cases failed on the parent and one new module was absent on the parent before the change |
-| `pnpm --filter @agenticos/tessera-dsh build` | 0 | `Built packages\dsh\lib\index.js (105448 bytes)`; core + client bundled; exports include `name`, `inject`, `apply`, `resolveProbeConfig`, `EXECUTION_DECISION`, `EXECUTION_REASON`, `STATE_OWNER` |
+| `pnpm --filter @agenticos/tessera-dsh test` | 0 | `Test Files 5 passed (5)`, `Tests 52 passed (52)` — plugin 17 (original baseline), followup 21, schema-cost 4, review-fixes 8, package guards 2 |
+| `pnpm --filter @agenticos/tessera-dsh build` | 0 | `Built packages\dsh\lib\index.js (107855 bytes)`; core + client bundled; exports include `name`, `inject`, `apply`, `resolveProbeConfig`, `EXECUTION_DECISION`, `EXECUTION_REASON`, `STATE_OWNER` |
+| engines guard (automated) | 0 | `tests/package.test.ts` pins `engines.dsh === '^0.3.0-rc.3'` and rejects 0.1/0.2/`<0.4.0-0` widening strings |
 | engines check (read-only, installed `semver` with DSH's `includePrerelease: true` rule) | 0 | `^0.3.0-rc.3`: rc.2 false, rc.3 true, rc.4 true, 0.3.0 true, 0.3.9 true, 0.4.0 false, 0.2.9 false, 0.1.7-rc.2 false |
+
+Parent-failing proof: the 21 `followup.test.ts` cases (plus the absent
+`schema-cost` module) failed on base `712e1db`; the 8 `review-fixes.test.ts`
+cases failed on the first lane commit `4537807` (allowlist empty semantics,
+pointer bound, multi-block counts, empty-callId dedupe, `remoteTimeoutMs`
+default/wiring, read-back recovery fields ×2). Full transcripts:
+`docs/probe/evidence/lane-followup-gates.txt` (base parent) and the ledger.
 
 The follow-up rows are **built and fake-context verified**, not live-verified;
 see `docs/probe/dsh-probe-findings.md` §"Probe-followup lane". The coordinator
@@ -124,7 +138,7 @@ Environment: DSH **0.3.0-rc.3**, isolated `DSH_HOME` under `%TEMP%`, profile cre
   - `tools/post-execute` observers (prepended and default) saw the **raw 60,000 chars, no spill notice**.
   - final `tools/result` and the model's next request saw **49,932 chars** with the spill notice; DSH spill file held all 60,000 bytes.
 - Order observed: `pre-execute enter → allow → tool execute → post-execute [prepended enter → default enter → default decision → prepended decision] → tools/result → model`.
-- Consequence: a normal Tessera `post-execute` listener can capture the full pre-spill artifact. If it returns a small pointer as `content`, spill bounds that pointer afterwards (a small pointer passes through). Exact replacement-by-Tessera is still to be tested; the probe was observe-only.
+- Consequence: a normal Tessera `post-execute` listener can capture the full pre-spill artifact. If it returns a small pointer as `content`, spill bounds that pointer afterwards (a small pointer passes through). The rc.3 probe was observe-only; **P-03 now implements this replacement** (default listener, ingest → read-back verify → strictly bounded pointer, fail-open, never `value`), fake-context verified with spill-order simulation — live W-P03 (including the PTC+nested variant) is still owed.
 
 ### 5.2 PTC (`run_code`) is safe if the adapter respects the split
 
@@ -138,7 +152,7 @@ Environment: DSH **0.3.0-rc.3**, isolated `DSH_HOME` under `%TEMP%`, profile cre
 
 - `agent/created` fires live at startup (`source: 'startup'`). Its contract is serial and awaited; a throwing listener fails creation, so a real resume listener must catch everything.
 - `Agent.inject(UserMessage)` exists and queues context for the next pre-step without waking an idle agent (`dsh-agent/src/runtime-types.ts`, `dsh-agent-loop/src/agent.ts`). DSH 0.3.0-rc.4's `SessionStartSource` is `startup | resume | clear | compact`; installed creation paths emit `startup` (create) and `resume` (`--session-id`), and no emitting path for `clear`/`compact` was found in the installed packages.
-- **Follow-up (P-02, implemented; W-P02 owed):** config-gated (default off) `Agent.inject` on `agent/created`: a bounded (≤4000 chars), frozen user-role notice `{ id, role: 'user', content: [{type:'text',text}], source: { kind: 'tessera-probe', form: 'notice', summary } }`; idempotent per agent id within a process; missing injector/id and injector throws are recorded and never fail creation. Outcome (`injected`, `injectAttempted`, `injectFailure`, `injectDuplicate`, `injectNoteChars`, `injectNoteSource`) is recorded on `agent/created` and surfaced by the report. Live startup + resume recipe is in findings P-02; `clear`/`compact` live proof is not obtainable from the headless profile.
+- **Follow-up (P-02, implemented; W-P02 owed):** config-gated (default off) `Agent.inject` on `agent/created`: a bounded (≤4000 chars), frozen user-role notice `{ id, role: 'user', content: [{type:'text',text}], source: { kind: 'tessera-probe', form: 'notice', summary } }`; deduplicated per agent id within one plugin instance/process (cross-process duplicates not prevented; each new process injects once on its creation); missing injector/id and injector throws are recorded and never fail creation. Outcome (`injected`, `injectAttempted`, `injectFailure`, `injectDuplicate`, `injectNoteChars`, `injectNoteSource`) is recorded on `agent/created` and surfaced by the report. Live startup + resume recipe is in findings P-02; `clear`/`compact` live proof is not obtainable from the headless profile.
 
 ### 5.4 Sandbox
 
@@ -176,12 +190,12 @@ This is the G0 remote hello-path in a test profile. The service was the Phase 0 
 **Implemented by the follow-up lane (fake-context/unit/typecheck/build verified); live walks W-P01…W-P07 owed to the coordinator:**
 
 2. **DSH 0.3.0-rc.4 re-verification + engines line (P-01)** — `engines.dsh` kept at `^0.3.0-rc.3` (current 0.3.0 line only; accepted by rc.4; rejects 0.1/0.2/0.4); coordinator rc.4 baseline recheck passed; full W-P01 rerun + `WALK-P01.md` owed.
-3. **`agent.inject` + `agent/created` sources (P-02)** — config-gated, bounded, exception-safe, idempotent-per-agent-id note injection implemented (default off); source union handled; `startup`/`resume` live recipe provided; `clear`/`compact` have no emitting path in installed rc.4 sources (fake-context covered only); W-P02 owed.
-4. **Execution/sandbox runner (P-04)** — decision recorded: disabled by default, no execution tool registered, privileged opt-in refused; confined-runner path explicitly unproved; W-P04 positive/negative check owed.
-5. **DSH data-directory helper (P-05)** — default observation state path now resolves under `<DSH_HOME>/state/tessera-dsh-probe` (mirrors `@deepseek-ai/dsh-home-paths`), with `observationDir`/`TESSERA_PROBE_DIR` overrides kept; W-P05 owed.
-6. **Tool schema token cost (P-06)** — local schema measurement at apply/report + exact mock-request schema bytes in `scripts/mock-llm-server.mjs`; baseline comparison method documented; W-P06 owed.
-7. **Replacement behavior (P-03)** — real `post-execute` content replacement implemented behind `replaceLargeResults` (default off): complete text ingest → read-back verify → bounded pointer; fail-open; never `value`; PTC value safe; spill cooperation reasoned + fake-context simulated; W-P03 live walk owed.
-8. **Remote-mode edge cases (P-07)** — PTC nested calls use the same remote bridge (`nested` recorded); live auth/network failures map to typed `TesseraError` fields recorded in observations, host hooks intact, replacement fail-open; wrong-token/unreachable/PTC-remote recipes provided; W-P07 owed.
+3. **`agent.inject` + `agent/created` sources (P-02)** — config-gated, bounded, exception-safe note injection implemented (default off); dedupe is per agent id within one plugin instance/process (cross-process duplicates not prevented; each new process injects once on its creation); source union handled; `startup`/`resume` live recipe plus model-visible assertion via mock `userMessageTexts` provided; `clear`/`compact` have no emitting path in installed rc.4 sources (fake-context covered only); W-P02 owed.
+4. **Execution/sandbox runner (P-04)** — decision recorded: disabled by default, no execution tool registered, privileged opt-in refused; confined-runner path explicitly unproved; W-P04 positive/negative check owed (negative accepts nonzero exit **or** an activation warning naming the refusal, with no `plugin/apply` and no exec tool; actual exit code recorded).
+5. **DSH data-directory helper (P-05)** — default observation state path now resolves under `<DSH_HOME>/state/tessera-dsh-probe` (mirrors `@deepseek-ai/dsh-home-paths`; local mirror trims `DSH_HOME`, documented difference), with `observationDir`/`TESSERA_PROBE_DIR` overrides kept; W-P05 owed (uses the common isolated home; no new home).
+6. **Tool schema token cost (P-06)** — local projection measurement at apply/report + exact mock-request wire schema bytes in `scripts/mock-llm-server.mjs`; the two are not expected to be equal (wire wrapper is larger) — use the probe-less baseline payload delta; W-P06 owed.
+7. **Replacement behavior (P-03)** — real `post-execute` content replacement implemented behind `replaceLargeResults` (default off): complete text ingest → read-back verify → strictly bounded pointer (`previewChars + 1024`, fields bounded); fail-open including typed read-back recovery fields; never `value`; PTC value safe while durable dispatch-log/`inspect()` content changes; spill cooperation reasoned + fake-context simulated; `replaceToolNames: []` means none; W-P03 live walk (incl. PTC variant) owed.
+8. **Remote-mode edge cases (P-07)** — PTC nested calls use the same remote bridge (`nested` recorded); `remoteTimeoutMs` (default 5000 ms, worst-case operation ~2×) wired into the client so a hanging remote cannot hold the host result for 30–60 s; auth/network failures map to typed `TesseraError` fields recorded in observations, host hooks intact, replacement fail-open; wrong-token/unreachable/PTC-remote recipes provided (fresh mock per sub-run); W-P07 owed.
 
 None of these invalidates the core contracts. P-01…P-07 close the Phase 0 evidence gaps in code and tests; they are not live-verified until the coordinator's walks, and hosted deployment remains owner-only.
 

@@ -114,8 +114,10 @@ DSH-specific concerns remain in `@agenticos/tessera-dsh`:
 implements config-gated real `post-execute` content replacement (default
 listener; ingest → read-back verify → bounded pointer; fail-open; never
 `value`; cooperates with an enclosing spill policy), config-gated bounded
-`Agent.inject` resume notes on `agent/created` (idempotent per agent id;
-failure-isolated), typed remote failure recording, and a default observation
+`Agent.inject` resume notes on `agent/created` (deduplicated per agent id within
+one plugin instance/process; cross-process duplicates are not prevented;
+failure-isolated), typed remote failure recording, a short per-request remote
+timeout (`remoteTimeoutMs`, default 5000 ms), and a default observation
 state path under `<DSH_HOME>/state/tessera-dsh-probe` mirroring
 `@deepseek-ai/dsh-home-paths`. These are fake-context/unit/typecheck verified;
 live walks are owed to the coordinator. The probe stays on the DSH 0.3.0 line

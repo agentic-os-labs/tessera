@@ -21,6 +21,7 @@ import {
   type Tessera,
 } from '@agenticos/tessera-core';
 import { createRemoteTessera } from '@agenticos/tessera-client';
+import { errorText } from './content.js';
 
 /** Workspace used by the probe's ingest and search. */
 export const PROBE_WORKSPACE_ID = 'ws_dsh_probe';
@@ -71,6 +72,14 @@ export interface ResultCaptureResult {
   recoveredChars: number;
   /** Text blocks read back from the stored artifact (0 when recovery failed). */
   recoveredBlocks: number;
+  /** Read-back failure message; empty when recovery succeeded. */
+  recoveryError: string;
+  /** Typed read-back failure name (`TesseraError` for remote timeouts/auth); empty when none. */
+  recoveryErrorName: string;
+  /** Typed read-back failure code (`FORBIDDEN`, `UNAVAILABLE`, ...); empty when none. */
+  recoveryErrorCode: string;
+  /** Whether the typed read-back failure is retryable. */
+  recoveryRetryable: boolean;
 }
 
 export interface ResultCaptureInput {
@@ -208,6 +217,10 @@ export function createCoreBridge(options: CoreBridgeOptions = {}): CoreBridge {
       let recovered = false;
       let recoveredChars = 0;
       let recoveredBlocks = 0;
+      let recoveryError = '';
+      let recoveryErrorName = '';
+      let recoveryErrorCode = '';
+      let recoveryRetryable = false;
       if (ingest.searchable) {
         try {
           const fetched = await tessera.get({ workspaceId: PROBE_WORKSPACE_ID, artifactId: ingest.artifact.id });
@@ -218,9 +231,20 @@ export function createCoreBridge(options: CoreBridgeOptions = {}): CoreBridge {
           recoveredChars = textBlocks.reduce((total, block) => total + block.text.length, 0);
           recovered = textBlocks.length === input.blocks.length
             && textBlocks.every((block, index) => block.text === input.blocks[index]);
-        } catch {
-          // Recovery verification is best-effort evidence; the caller fails open.
+          if (!recovered) recoveryError = 'read-back content did not match the ingested text blocks';
+        } catch (error) {
+          // Recovery verification is best-effort evidence; the caller fails open,
+          // but the typed failure fields are preserved rather than swallowed.
           recovered = false;
+          recoveryError = errorText(error);
+          try {
+            const fields = coreErrorFields(error);
+            recoveryErrorName = fields.errorName;
+            recoveryErrorCode = fields.errorCode ?? '';
+            recoveryRetryable = fields.retryable === true;
+          } catch {
+            recoveryErrorName = 'Error';
+          }
         }
       }
       return {
@@ -236,6 +260,10 @@ export function createCoreBridge(options: CoreBridgeOptions = {}): CoreBridge {
         recovered,
         recoveredChars,
         recoveredBlocks,
+        recoveryError,
+        recoveryErrorName,
+        recoveryErrorCode,
+        recoveryRetryable,
       };
     },
     async close() {

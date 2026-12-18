@@ -862,13 +862,13 @@ claim any new live result.
 
 | Row | What changed | Lane verification | Live status |
 |---|---|---|---|
-| P-01 | Range kept at `^0.3.0-rc.3` (verified against DSH's evaluator); version claims updated; rc.4 rerun commands + plans added | typecheck/test/build; semver-evaluator check (below) | baseline rc.4 recheck reported by coordinator; full W-P01 owed |
-| P-02 | Config-gated, bounded, exception-safe, idempotent `Agent.inject` resume note on `agent/created`; injection outcome recorded | 5 fake-context tests; typecheck/test/build | **BUILT; live walk owed (W-P02)** |
-| P-03 | Config-gated real `post-execute` content replacement: ingest complete text → verify read-back → bounded pointer; fail-open; never `value`; PTC value safe; spill cooperation | 8 fake-context tests incl. spill-order simulation and remote ingest/read-back; typecheck/test/build | **BUILT; live walk owed (W-P03)** |
+| P-01 | Range kept at `^0.3.0-rc.3` (verified against DSH's evaluator) + package-manifest guard test; version claims updated; rc.4 rerun commands + plans added | typecheck/test/build; semver-evaluator check (below); `tests/package.test.ts` | baseline rc.4 recheck reported by coordinator; full W-P01 owed |
+| P-02 | Config-gated, bounded, exception-safe `Agent.inject` resume note on `agent/created`; per-instance duplicate avoidance; injection outcome recorded; model-visible proof via mock user-message previews | 5 fake-context tests; mock server precedence/redaction discipline; typecheck/test/build | **BUILT; live walk owed (W-P02)** |
+| P-03 | Config-gated real `post-execute` content replacement: ingest complete text → verify read-back → strictly bounded pointer; fail-open; never `value`; PTC value safe; spill cooperation; typed read-back failure; remote timeout wiring | 8 fake-context tests + 4 review-fix tests (allowlist semantics, pointer bound, multi-block counts, empty-callId dedupe, read-back recovery, remote timeout); typecheck/test/build | **BUILT; live walk owed (W-P03 incl. PTC variant)** |
 | P-04 | Decision: no execution tool; `execToolEnabled` disabled by default and `true` refused; rationale recorded | 2 fake-context tests; source read of `dsh-sandbox`, `dsh-sandbox-policy`, `dsh-ptc-runtime`; typecheck/test/build | **BUILT; live check owed (W-P04)** |
-| P-05 | Default observation state path resolved under `<DSH_HOME>/state/tessera-dsh-probe` (mirrors `dsh-home-paths`); `observationDir`/`TESSERA_PROBE_DIR` overrides kept; source recorded | 2 tests (resolution + real write) ; typecheck/test/build | **BUILT; live walk owed (W-P05)** |
-| P-06 | Probe tool schema cost measurement at apply/report; mock server logs actual request tool-schema bytes | 1 integration test + 4 unit tests; typecheck/test/build | **BUILT; live walk owed (W-P06)** |
-| P-07 | PTC nested calls use the same remote bridge (`nested` recorded); typed `TesseraError` fields recorded; replacement fail-open on remote failure; wrong-token/unreachable/PTC-remote commands | 3 fake-context tests; typecheck/test/build | **BUILT; live walk owed (W-P07)** |
+| P-05 | Default observation state path resolved under `<DSH_HOME>/state/tessera-dsh-probe` (mirrors `dsh-home-paths`); `observationDir`/`TESSERA_PROBE_DIR` overrides kept; source recorded | 2 tests (resolution + real write); typecheck/test/build | **BUILT; live walk owed (W-P05)** |
+| P-06 | Probe tool schema cost measurement at apply/report; mock server logs actual request tool-schema bytes; payload-delta method | 1 integration + 4 unit tests + 2 manifest guards; typecheck/test/build | **BUILT; live walk owed (W-P06)** |
+| P-07 | PTC nested calls use the same remote bridge (`nested` recorded); typed `TesseraError` fields recorded; remote timeout wired; replacement fail-open on remote failure; wrong-token/unreachable/PTC-remote commands | 3 fake-context tests + timeout tests; typecheck/test/build | **BUILT; live walk owed (W-P07)** |
 
 ### P-01 — engines range and rc.4 re-verification
 
@@ -918,11 +918,32 @@ Acceptance for W-P01: exit 0; `plugin/apply` has `coreApiVersion: 1`,
 `coreModelVersion: 1`, `coreMode: local`, `executionTool: disabled`,
 `toolSchemaCosts` present; `tool/execute` exit `ok:true`, artifact id,
 `emittedChars: 60000`; post-execute enter raw 60,000; `tools/result` 49,932 with
-spill notice; mock request 2 `lastToolChars=49932`. Then repeat the documented
-PTC run (mock port `17992`, `MOCK_LLM_PLAN=ptc-plan.json`,
-`--patch ptc-profile.patch.yml`) and the remote run (service on `8797` + remote
-env, see below). Record all three in `WALK-P01.md`. The coordinator's rc.4
-baseline recheck already matched these numbers; the walk attaches the evidence.
+spill notice; mock request 2 `lastToolChars=49932`.
+
+Then run the other two W-P01 baselines **with the default row config** (no
+`probe-replace.patch.yml`, so replacement is off and `tools/replace` is absent):
+
+- **PTC baseline:** mock on port `17992` with `MOCK_LLM_PLAN=ptc-plan.json`,
+  `--patch ptc-profile.patch.yml`, local env; expect only `run_code` offered,
+  nested hooks fire, outer `run_code` result 49,912 with spill notice.
+- **Remote baseline (explicit, no replacement):** start the local service on
+  `8797` and a fresh mock on `17991` (default plan, fresh log), set
+  `TESSERA_PROBE_URL=http://127.0.0.1:8797` and
+  `TESSERA_PROBE_TOKEN=tessera-probe-test-token`, and run the same native
+  command with only `--patch mock-profile.patch.yml`:
+  ```powershell
+  $env:TESSERA_PROBE_DIR = Join-Path $root 'p01-remote'
+  $env:TESSERA_PROBE_URL = 'http://127.0.0.1:8797'
+  $env:TESSERA_PROBE_TOKEN = 'tessera-probe-test-token'
+  dsh --profile probe --patch (Join-Path $cfg 'mock-profile.patch.yml') --json "Run the Tessera probe and report the result." > (Join-Path $root 'p01-remote.jsonl')
+  ```
+  Expect `plugin/apply` `coreMode: "remote"`, `remoteTimeoutMs: 5000` (or the
+  configured value), the unchanged 60,000 → 49,932 spill behavior, and **no**
+  `tools/replace` records. (The replacement-enabled remote run is W-P03, not
+  part of the W-P01 baseline.)
+
+Record all three baselines in `WALK-P01.md`. The coordinator's rc.4 baseline
+recheck already matched these numbers; the walk attaches the evidence.
 
 ### P-02 — `agent.inject` resume note + `agent/created` sources
 
@@ -939,9 +960,13 @@ Implementation (`src/resume-note.ts`, `src/index.ts`):
   `MessageSourceMap`, inbox persistence only requires a string `id`
   (`dsh-agent-loop/src/inbox.ts`). Plan mode is the shipped precedent
   (`dsh-plan-mode/src/index.ts:500,521`).
-- Idempotent per agent id within the plugin instance: a repeated
-  `agent/created` for the same id records `injectFailure: 'already-injected'`
-  and does not call `inject` again.
+- **Deduplication scope:** per agent id **within one plugin instance/process**.
+  A repeated `agent/created` for the same id inside one process records
+  `injectFailure: 'already-injected'` and does not call `inject` again. Cross-
+  process duplicates are **not** prevented: each new `dsh` process (fresh start
+  or `--session-id` resume) creates the agent again and injects once for that
+  creation, which is the intended resume-note behavior. No persistence-backed
+  dedupe exists in Phase 0.
 - Fully isolated: `agent/created` is serial and awaited, so a throw would fail
   creation. The listener catches missing agent id (`missing-agent-id`), missing
   injector (`agent-inject-unavailable`), and injector throws
@@ -993,9 +1018,29 @@ Acceptance: two `agent/created` records — `source: "startup"` then
 `injectFailure: ""`, `injectOnCreate: true`, `injectNoteSource:
 "tessera-probe"`, `injectNoteChars` equal to the configured note length; the
 `tessera_probe_report` tool output (in the JSON stream / session log) shows the
-`injections:` lines. Note: idempotence is per plugin instance/process, so each
-new `dsh` invocation (fresh or resume) injects exactly once for its agent id;
-a duplicate `agent/created` for the same id within one process is what the
+`injections:` lines.
+
+**Model-visible proof (required, not just `Agent.inject()` returning):**
+`scripts/mock-llm-server.mjs` now records bounded user-message text previews in
+each request log (`userMessageCount`, `userMessageTexts`; first 320 chars per
+user message; the Authorization header/token is never logged). Keep the
+configured note short enough that its marker phrase is inside the preview (the
+default note is). Extract and assert the note reached the model in both the
+startup and the resume request:
+
+```powershell
+Get-Content (Join-Path $root 'p02-inject-mock.jsonl') | ForEach-Object { $_ | ConvertFrom-Json } |
+  Select-Object request, userMessageCount,
+    @{ n = 'noteSeen'; e = { ($_.userMessageTexts -join "`n") -like '*Tessera probe resume note*' } }
+```
+
+With `inject-plan.json` (report, text, report, text) the fresh run's model calls
+are requests 1–2 and the resume run's are requests 3–4; require `noteSeen` true
+on request 1 (startup) **and** request 3 (resume), and absent from a baseline
+run without `probe-inject.patch.yml`. Also record `injections:` from the
+`tessera_probe_report` output. Note: deduplication is per plugin instance, so
+each new `dsh` invocation (fresh or resume) injects exactly once for its agent
+id; a duplicate `agent/created` for the same id within one process is what the
 unit test covers. `clear`/`compact` remain unproved live (no emitting path
 found in the installed rc.4 packages).
 
@@ -1004,7 +1049,10 @@ found in the installed rc.4 packages).
 Implementation (`src/replace.ts`, `src/core-bridge.ts`, `src/index.ts`):
 
 - Config: `replaceLargeResults` (default **false**), `replaceMinChars` (default
-  4000), `replacePreviewChars` (default 480), `replaceToolNames` (default all).
+  4000), `replacePreviewChars` (default 480; the whole pointer is capped at
+  `replacePreviewChars + 1024`). `replaceToolNames`: omitted/null = every tool;
+  an explicit list restricts replacement to those names; an explicit empty list
+  (`[]`) or a list of only blank names = **none**.
 - **Which listener:** the probe's **default** (non-prepended)
   `tools/post-execute` listener. It receives the raw pre-spill result, calls
   `next()` first, and only for a plain `accept` decision (no prior
@@ -1018,7 +1066,12 @@ Implementation (`src/replace.ts`, `src/core-bridge.ts`, `src/index.ts`):
   3. returns `{ ...decision, kind: 'accept', content: [pointer] }` where the
      single bounded text block starts `[Tessera artifact]` and contains
      artifact id, workspace, mode/URL, original chars/bytes/block count, and a
-     preview bounded to `replacePreviewChars`.
+     preview bounded to `replacePreviewChars`. Every interpolated field is
+     bounded (tool 80, callId 160, ids 96, URL 200, mode 16) and the **whole
+     pointer block is strictly capped** at `replacePreviewChars + 1024`
+     (`POINTER_OVERHEAD_MAX_CHARS`), so oversized names/URLs cannot inflate the
+     model-facing result. Char and byte counts are sums over the individual
+     stored blocks (no preview-join separator bytes).
 - **Why it survives/cooperates with spill:** the pointer is returned as
   `decision.content`; spill policy (prepended, outside the probe) bounds
   `decision.content ?? result.content` **after** `next()` returns. A small
@@ -1031,21 +1084,26 @@ Implementation (`src/replace.ts`, `src/core-bridge.ts`, `src/index.ts`):
 - **Never `value`:** only `content` is set. `value` is untouched, so the
   canonical result (and PTC program values) is preserved. For PTC nested
   calls (`exec.parent !== undefined`) the default listener still replaces the
-  `content` projection (which becomes the durable `tool/ptc-dispatch` log copy
-  and what `inspect()` displays); the program receives `result.value`
-  unchanged (`dsh-tool-registry-ptc/src/ptc.ts:587-626`, `722-725`).
+  `content` projection; **this changes the durable `tool/ptc-dispatch` log copy
+  and what the program's `inspect()` displays** (the pointer instead of the
+  full 60,000-char text), while the program receives `result.value` unchanged
+  (`dsh-tool-registry-ptc/src/ptc.ts:587-626`, `722-725`). W-P03 includes a
+  PTC+replacement variant to live-prove this; it is not claimed live yet.
 - **Fail-open:** any failure — unsupported decision, error result, non-text
   content, small, tool not allowed, already replaced/already pointer, duplicate
-  call, ingest/verify failure, internal exception — returns the **original
-  decision object** unchanged. Every attempt when enabled is recorded as a
-  `tools/replace` observation with `replaced`, `reason`, `isPtc`, and on
-  success `artifactId`, `originalChars`, `originalBytes`, `pointerChars`,
-  `recovered`, `mode`; on failure `error`, `errorCode`, `errorName`.
-  `tessera_probe_report` exposes `replacements[]` and the rendered report
-  includes a `replacements:` section.
-- **Idempotence:** a bounded per-call key (`agentId` + `callId` + `tool`)
-  prevents a second ingest/replace; a decision that already carries `content`
-  is left unchanged; a pointer already in `result.content` is not re-ingested.
+  call, ingest failure, read-back verification failure, internal exception —
+  returns the **original decision object** unchanged. Every attempt when
+  enabled is recorded as a `tools/replace` observation with `replaced`,
+  `reason`, `isPtc`, and on success `artifactId`, `originalChars`,
+  `originalBytes`, `pointerChars`, `recovered`, `mode`; on failure `error`,
+  `errorCode`, `errorName`, and for read-back failures the typed
+  `recoveryError`/`recoveryErrorName`/`recoveryErrorCode`/`recoveryRetryable`
+  fields. `tessera_probe_report` exposes `replacements[]` and the rendered
+  report includes a `replacements:` section.
+- **Idempotence:** a bounded per-call key (`agentId` + `callId` + `tool`) is
+  used only when `callId` is non-empty; an empty callId is not used to collapse
+  distinct calls. A decision that already carries `content` is left unchanged;
+  a pointer already in `result.content` is not re-ingested.
 - **Alternatives rejected:** `ToolDefinition.projectContent`/`finalizeContent`
   are synchronous (`finalizeContent` runs after post-execute policy, too late
   to cooperate with spill); `tools/ptc-dispatch-log` only shapes the durable
@@ -1057,8 +1115,14 @@ Implementation (`src/replace.ts`, `src/core-bridge.ts`, `src/index.ts`):
   instance as `tessera_probe`; remote code is `createRemoteTessera`. Remote
   success calls `POST /v1/ops/ingest` then `POST /v1/ops/get` (stubbed-fetch
   test verifies URLs, bearer header, body, read-back, and token redaction).
-  Remote failure surfaces as `TesseraError` (`FORBIDDEN`/`UNAVAILABLE`) and
-  fails open (unit-tested).
+  Both calls use the probe's `remoteTimeoutMs` (default **5000 ms**, clamp
+  250–60000), wired into the client's `RemoteCoreOptions.timeoutMs`; the
+  worst-case replacement stall is therefore about **2× `remoteTimeoutMs`**
+  (ingest timeout + read-back `get` timeout; the same 2× bound applies to
+  `tessera_probe`'s ingest + search). Remote failure surfaces as
+  `TesseraError` (`FORBIDDEN`/`UNAVAILABLE`) and fails open. A read-back `get`
+  failure (auth/network/timeout/mismatch) records `verification-failed` with
+  the typed `recoveryError*` fields instead of dropping the cause.
 
 **W-P03 live recipe (remote, so the original is recoverable after the run):**
 
@@ -1100,17 +1164,45 @@ Acceptance / recorded evidence for W-P03:
    and **no** spill notice; mock request 2 `lastToolChars` is the pointer
    length, not 49,932.
 4. Direct service verification of the artifact recorded in `tools/replace`:
+   the service envelope is `{ ok: true, result: { artifact, blocks, ... } }`,
+   so read the payload under `.result`:
    ```powershell
    $headers = @{ Authorization = 'Bearer tessera-probe-test-token' }
    $getBody = @{ ref = @{ workspaceId = 'ws_dsh_probe'; artifactId = 'ARTIFACT_ID_FROM_TOOLS_REPLACE' } } | ConvertTo-Json -Depth 5
    $artifact = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8797/v1/ops/get' -Headers $headers -ContentType 'application/json' -Body $getBody
-   $artifact.blocks[0].text.Length   # expect 60000, matching the original result
+   $artifact.ok                                     # True
+   $artifact.result.blocks[0].text.Length           # expect 60000, matching the original result
+   $artifact.result.artifact.id                     # ARTIFACT_ID_FROM_TOOLS_REPLACE
    ```
    Also `POST /v1/ops/search` with a phrase from the result (e.g. `Tessera core
    probe ok`) finds the artifact; `tools/replace` + mock log prove the original
    was recoverable and the model-facing result was the bounded pointer.
 5. `tessera_probe_report` output has `replacements:` with the artifact and
-   `tool schema:` / `execution:` lines; token absent from observations.
+   `tool schema:` / `execution:` lines; token absent from observations. The
+   pointer is strictly bounded: `pointerChars ≤ replacePreviewChars + 1024`
+   (e.g. 480 + 1024 = 1504 max with the default), and contains
+   `stored: 60000 chars across 1 text block(s), 60000 UTF-8 bytes`.
+6. **PTC + replacement variant (live owed; live-confirm the durable-log/inspect
+   behavior described in "Never `value`"):** use the PTC profile plus a
+   replacement overlay that restricts replacement to the probe tools so the
+   outer `run_code` result stays intact:
+   ```powershell
+   # T2: mock on 17992 with the PTC plan.
+   $env:MOCK_LLM_PORT = '17992'; $env:MOCK_LLM_PLAN = Join-Path $cfg 'ptc-plan.json'; $env:MOCK_LLM_LOG = Join-Path $root 'p03-ptc-mock.jsonl'
+   node .\packages\dsh\scripts\mock-llm-server.mjs
+   # T3: local PTC run with replacement limited to probe tools.
+   $env:DSH_HOME = Join-Path $root 'dsh-home'; $env:TESSERA_PROBE_DIR = Join-Path $root 'p03-ptc'
+   Remove-Item Env:TESSERA_PROBE_URL, Env:TESSERA_PROBE_TOKEN -ErrorAction SilentlyContinue
+   dsh --profile probe --patch (Join-Path $cfg 'ptc-profile.patch.yml') --patch (Join-Path $cfg 'probe-replace-tools.patch.yml') --json "Call run_code to probe and report." > (Join-Path $root 'p03-ptc.jsonl')
+   ```
+   Expect: nested `tessera_probe` post-execute enter raw 60,000; `tools/replace`
+   `isPtc: true`, `replaced: true`, artifact id; nested `tools/post-execute`
+   decision pointer; `tools/ptc-dispatch-log` sees the pointer (not 60,000 or
+   49,932); durable `tool/ptc-dispatch` copy in the session log is the pointer;
+   the program's `inspect()` output shows the pointer while the returned
+   `value` object is intact; outer `run_code` is not replaced (allowlist); the
+   report shows the replacement and `isPtc: true`. This variant is **unproved
+   live** until the coordinator runs it.
 
 Local-mode variant: same run without `TESSERA_PROBE_URL`/`TOKEN`; the pointer
 appears and `tools/replace` records `recovered: true` (in-process read-back),
@@ -1174,16 +1266,26 @@ $env:TESSERA_PROBE_DIR = Join-Path $root 'p04-positive'
 dsh --profile probe --patch (Join-Path $cfg 'mock-profile.patch.yml') --help > $null
 Get-Content (Join-Path $env:TESSERA_PROBE_DIR 'observations.jsonl') | Select-Object -First 1
 
-# Negative: execToolEnabled: true must fail plugin activation (nonzero exit; no exec tool).
+# Negative: execToolEnabled: true must be refused instead of registering an exec tool.
 $env:TESSERA_PROBE_DIR = Join-Path $root 'p04-negative'
 dsh --profile probe --patch (Join-Path $cfg 'mock-profile.patch.yml') --patch (Join-Path $cfg 'probe-exec-enabled.patch.yml') --help
+$exitCode = $LASTEXITCODE
+Write-Output "negative exit=$exitCode"
+Test-Path (Join-Path $env:TESSERA_PROBE_DIR 'observations.jsonl')   # expect False (no plugin/apply)
 ```
 
 Record the positive `plugin/apply` (`executionTool: "disabled"`,
-`executionDecision: "disabled-by-default"`) and the negative activation error
-(naming `execToolEnabled`/refused, no tool registered) in `WALK-P04.md`. The
-native mock run's request 1 `tools` list is the independent proof no
-`tessera_probe_exec` is offered (it should remain the baseline 25 tools).
+`executionDecision: "disabled-by-default"`) and the negative outcome in
+`WALK-P04.md`. **Negative acceptance:** the probe is not a required startup
+entry, so the activation refusal may surface either as a **nonzero exit** or
+as an **activation warning naming `tessera_probe`/`execToolEnabled`/refused
+with exit 0** — accept either, and record the actual exit code and the exact
+stderr line. Require both: (a) no `plugin/apply` observation was written for
+the negative run (the refusal happens before the observer is created), and (b)
+no execution tool is offered (native mock run request 1 `tools` list remains
+the baseline 25 tools and contains no `tessera_probe_exec`/exec tool). The
+`tests/followup.test.ts` P-04 tests assert activation throws and registers zero
+tools/listeners in the fake-context path.
 
 ### P-05 — DSH data-directory helper
 
@@ -1200,16 +1302,26 @@ native mock run's request 1 `tools` list is the independent proof no
   `~/.dsh/state/tessera-dsh-probe`). `plugin/apply` records
   `observationDirSource` (`config`/`env`/`dsh-state`).
 - No writes outside the resolved observation directory/isolated profile.
+- **Known difference from the DSH helper:** this local mirror trims the
+  `DSH_HOME` value before resolving; `@deepseek-ai/dsh-home-paths`
+  `resolveDshHome` treats a whitespace-only value as unset but passes a
+  non-empty value with surrounding spaces through `resolve` untrimmed. Normal
+  isolated-home values (no surrounding spaces) behave identically; the
+  difference is recorded, not worth a runtime dependency. Small helper
+  duplication (`boundText`/`boundField`, `safeString`) is also intentional
+  local scope, not a shared module.
 
-**W-P05 live recipe:**
+**W-P05 live recipe (uses the common isolated home; do not point at a new home):**
 
 ```powershell
+# Prerequisite: the common W-P01 setup created $root/dsh-home and installed the
+# plugin into the `probe` profile. Reuse that home; only unset the explicit
+# observation dir so the DSH state default applies.
 $root = Join-Path $env:TEMP 'tessera-dsh-probe-rc4'
 $cfg  = (Resolve-Path '.\docs\probe\evidence\configs').Path
-$env:DSH_HOME = Join-Path $root 'p05-dsh-home'
+$env:DSH_HOME = Join-Path $root 'dsh-home'
 Remove-Item Env:TESSERA_PROBE_DIR -ErrorAction SilentlyContinue
 $env:TESSERA_PROBE_LLM_KEY = 'probe-dummy-key'
-New-Item -ItemType Directory -Force -Path $env:DSH_HOME | Out-Null
 # Load proof without a model call (boots the app and applies plugins):
 dsh --profile probe --patch (Join-Path $cfg 'mock-profile.patch.yml') --help > $null
 $expected = Join-Path $env:DSH_HOME 'state\tessera-dsh-probe\observations.jsonl'
@@ -1217,8 +1329,9 @@ Test-Path $expected
 Get-Content $expected | Select-Object -First 1   # observationDirSource: dsh-state ; observationDir: ...\state\tessera-dsh-probe
 ```
 
-Acceptance: the file exists under `<DSH_HOME>/state/tessera-dsh-probe/`, not
-under `%TEMP%\tessera-dsh-probe` or the OS temp root; `plugin/apply` shows
+Acceptance: the file exists under `<DSH_HOME>/state/tessera-dsh-probe/` (here
+`$root/dsh-home/state/tessera-dsh-probe/`), not under
+`%TEMP%\tessera-dsh-probe` or the OS temp root; `plugin/apply` shows
 `observationDirSource: "dsh-state"` and the resolved path; nothing is written
 under the active desktop profile. Explicit `TESSERA_PROBE_DIR`/`observationDir`
 still override (unit-tested and recorded as `env`/`config`).
@@ -1273,10 +1386,15 @@ Get-Content (Join-Path $root 'p06-mock.jsonl') | ForEach-Object { $_ | ConvertFr
 ```
 
 Acceptance: request 1 log has `toolCount`, exact schema bytes/token estimate,
-and `probeToolSchemas` for `tessera_probe` and `tessera_probe_report`;
-`plugin/apply`/report `toolSchemaCosts` agree with the local projection; the
-optional baseline profile gives the clean payload delta to record in
-`WALK-P06.md`.
+and `probeToolSchemas` for `tessera_probe` and `tessera_probe_report`. Do
+**not** expect the local `plugin/apply`/report `toolSchemaCosts` bytes to equal
+the mock wire bytes: the local measurement covers only DSH's projected
+`{name,description,parameters}` surface, while the mock log measures the full
+serialized OpenAI tool wrapper `{type:'function',function:{...}}` the model
+actually receives (larger). Report both as separate measures: local projection
+estimate for quick checks, and the **payload delta** (probe-present profile
+minus probe-less baseline profile, same mock run) as the actual added schema
+cost to record in `WALK-P06.md`.
 
 ### P-07 — remote-mode edge cases
 
@@ -1328,11 +1446,20 @@ Accept: exit 0; mock request 1 offers only `run_code`; observations
 service `get`/`search` finds artifact `origin.sessionId` = DSH agent id,
 `source.callId` = sub-call id; report `coreMode: remote`; token absent.
 
-(b) **Wrong token (auth failure)** — service running; mock on `17991` default
-plan; env `TESSERA_PROBE_TOKEN='wrong-token'`:
+(b) **Wrong token (auth failure)** — service running; start a **fresh** mock on
+`17991` with the default plan and a fresh log (the mock plan counter is
+process-global; restart it for each sub-run); env
+`TESSERA_PROBE_TOKEN='wrong-token'`:
 
 ```powershell
+# T2 (fresh mock for sub-run b):
+$env:MOCK_LLM_PORT = '17991'; $env:MOCK_LLM_LOG = Join-Path $root 'p07-wrong-token-mock.jsonl'
+Remove-Item Env:MOCK_LLM_PLAN -ErrorAction SilentlyContinue
+node .\packages\dsh\scripts\mock-llm-server.mjs
+# T3:
+$env:DSH_HOME = Join-Path $root 'dsh-home'
 $env:TESSERA_PROBE_URL = 'http://127.0.0.1:8797'; $env:TESSERA_PROBE_TOKEN = 'wrong-token'; $env:TESSERA_PROBE_DIR = Join-Path $root 'p07-wrong-token'
+$env:TESSERA_PROBE_LLM_KEY = 'probe-dummy-key'
 dsh --profile probe --patch (Join-Path $cfg 'mock-profile.patch.yml') --json "Run the Tessera probe and report the result." > (Join-Path $root 'p07-wrong-token.jsonl')
 ```
 
@@ -1343,20 +1470,30 @@ Accept: the `tessera_probe` tool result is an error carrying `FORBIDDEN`
 still returns the final text (the host process stays intact); `wrong-token`
 never appears in observations or the report.
 
-(c) **Unreachable service (network failure)** — no service on `8799`; same mock
-plan; env `TESSERA_PROBE_URL='http://127.0.0.1:8799'`, token any non-empty
-value:
+(c) **Unreachable service (network failure)** — no service on `8799`; restart
+the mock again on `17991` with a fresh log (or use another port and matching
+`mock-profile` baseURL; the fresh process resets the plan counter), env
+`TESSERA_PROBE_URL='http://127.0.0.1:8799'`, token any non-empty value:
 
 ```powershell
+# T2 (fresh mock for sub-run c):
+$env:MOCK_LLM_PORT = '17991'; $env:MOCK_LLM_LOG = Join-Path $root 'p07-unreachable-mock.jsonl'
+Remove-Item Env:MOCK_LLM_PLAN -ErrorAction SilentlyContinue
+node .\packages\dsh\scripts\mock-llm-server.mjs
+# T3:
+$env:DSH_HOME = Join-Path $root 'dsh-home'
 $env:TESSERA_PROBE_URL = 'http://127.0.0.1:8799'; $env:TESSERA_PROBE_TOKEN = 'unreachable-token'; $env:TESSERA_PROBE_DIR = Join-Path $root 'p07-unreachable'
+$env:TESSERA_PROBE_LLM_KEY = 'probe-dummy-key'
 dsh --profile probe --patch (Join-Path $cfg 'mock-profile.patch.yml') --json "Run the Tessera probe and report the result." > (Join-Path $root 'p07-unreachable.jsonl')
 ```
 
-Accept: tool error `UNAVAILABLE`; observations `tool/execute` exit
-`errorName: "TesseraError"`, `errorCode: "UNAVAILABLE"`, `retryable: true`;
-report still succeeds with `coreMode: remote`; host hooks unaffected. For the
-replacement fail-open live path, use the `replace-failopen-plan.json` recipe in
-P-03 with `probe-replace.patch.yml` and this unreachable URL.
+Accept: tool error `UNAVAILABLE` (the probe's `remoteTimeoutMs`, default 5000
+ms, bounds any timeout path; unreachable loopback usually fails immediately);
+observations `tool/execute` exit `errorName: "TesseraError"`, `errorCode:
+"UNAVAILABLE"`, `retryable: true`; report still succeeds with `coreMode:
+remote`; host hooks unaffected. For the replacement fail-open live path, use
+the `replace-failopen-plan.json` recipe in P-03 with `probe-replace.patch.yml`
+and this unreachable URL (fresh mock again).
 
 ### Live-confirmed vs source-confirmed vs unverified (follow-up rows)
 
@@ -1375,17 +1512,21 @@ subprocess/PTC runtime surface; `dsh-home-paths` state-category convention;
 `engines.dsh` evaluator semantics; remote `TesseraError` mapping in the client.
 
 **Fake-context/unit/typecheck/build verified (this lane):** all P-02…P-07
-behaviors; see `packages/dsh/README.md` and the tests; 42 tests across 3 files
-pass; typecheck and build exit 0.
+behaviors plus the review-fix delta (allowlist semantics, pointer bound,
+multi-block counts, empty-callId dedupe, read-back recovery fields, remote
+timeout wiring, manifest guard); see `packages/dsh/README.md` and the tests;
+**52 tests across 5 files** pass; typecheck and build exit 0.
 
 **Unverified / owed:**
 
-- All W-P01…W-P07 live walks and their `WALK-*.md` evidence.
+- All W-P01…W-P07 live walks and their `WALK-*.md` evidence (including the
+  PTC+replacement variant and the model-visible resume-note assertion in W-P02).
 - `clear` and `compact` `agent/created` sources live (no emitting path found in
   installed rc.4 packages; fake-context covered only).
 - Live duplicate-avoidance on repeated `agent/created` for the same id within
-  one process (unit-tested; the live startup+resume walk spans two processes,
-  each injecting once by design).
+  one process (unit-tested). Cross-process duplicates are **not** prevented:
+  each new `dsh` process (fresh start or resume) injects once for its own agent
+  creation; this is a documented limit, not a persistence defect in Phase 0.
 - Live fail-open of replacement against an unreachable remote (unit-tested;
   optional `replace-failopen-plan.json` recipe).
 - Live wrong-token/unreachable/PTC+remote combinations (recipes above; not run
@@ -1397,7 +1538,10 @@ pass; typecheck and build exit 0.
 ### Follow-up evidence files added
 
 - [`evidence/configs/probe-replace.patch.yml`](./evidence/configs/probe-replace.patch.yml)
-  — row override enabling `replaceLargeResults` with preview limits.
+  — row override enabling `replaceLargeResults` with preview limits (all tools).
+- [`evidence/configs/probe-replace-tools.patch.yml`](./evidence/configs/probe-replace-tools.patch.yml)
+  — row override enabling replacement only for the probe tools (PTC+replacement
+  variant of W-P03; outer `run_code` stays intact).
 - [`evidence/configs/probe-inject.patch.yml`](./evidence/configs/probe-inject.patch.yml)
   — row override enabling `injectResumeNote` with a bounded note.
 - [`evidence/configs/probe-exec-enabled.patch.yml`](./evidence/configs/probe-exec-enabled.patch.yml)

@@ -22,7 +22,7 @@
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { errorText, inspectContent, previewJson, truncateText, type ContentStats } from './content.js';
-import { createCoreBridge } from './core-bridge.js';
+import { coreErrorFields, createCoreBridge } from './core-bridge.js';
 import { ProbeObserver } from './observe.js';
 import { createResultReplacer } from './replace.js';
 import { boundResumeNoteText, buildResumeUserMessage, RESUME_NOTE_SOURCE_KIND } from './resume-note.js';
@@ -85,7 +85,19 @@ export interface ProbeConfig {
   remoteUrl?: string | null;
   /** Optional bearer token for the remote service. Default $TESSERA_PROBE_TOKEN. Never recorded. */
   remoteToken?: string | null;
-  /** Inject a bounded resume note through Agent.inject on agent/created. Default false. */
+  /**
+   * Per-request timeout for remote calls in milliseconds (250-60000). Default
+   * 5000 so a hanging service cannot hold the host tool result for 30-60 s.
+   * Worst-case stall is two requests (tool: ingest + search; replacement:
+   * ingest + read-back get), i.e. about 2x this value.
+   */
+  remoteTimeoutMs?: number | null;
+  /**
+   * Inject a bounded resume note through Agent.inject on agent/created. Default
+   * false. Deduplication is per agent id **within one plugin instance/process**:
+   * a resume in a new process injects once for its own agent creation;
+   * cross-process duplicates are not prevented.
+   */
   injectResumeNote?: boolean | null;
   /** Resume note text; bounded to 4000 chars. Defaults to a built-in note when blank. */
   resumeNoteText?: string | null;
@@ -93,9 +105,13 @@ export interface ProbeConfig {
   replaceLargeResults?: boolean | null;
   /** Minimum total text characters for replacement. Default 4000 (500-1000000). */
   replaceMinChars?: number | null;
-  /** Preview length in the returned pointer. Default 480 (80-4000). */
+  /** Preview length in the returned pointer. Default 480 (80-4000). The whole pointer is capped at previewChars + 1024. */
   replacePreviewChars?: number | null;
-  /** Tool names eligible for replacement; omitted/null/empty means every tool. */
+  /**
+   * Tool names eligible for replacement. Omitted/null means every tool; an
+   * explicit list restricts replacement to those names, and an explicit empty
+   * list (or a list of only blank names) means none.
+   */
   replaceToolNames?: string[] | null;
   /** P-04: request a privileged execution tool. Default false; true is refused (no unconfined execution). */
   execToolEnabled?: boolean | null;
@@ -117,6 +133,8 @@ export interface ResolvedProbeConfig {
   replacePreviewChars: number;
   replaceToolNames: string[] | null;
   execToolEnabled: boolean;
+  /** Per-request timeout wired into the remote client. */
+  remoteTimeoutMs: number;
   /** Remote service target when both URL and token are present; null keeps the default local core. */
   remote: { url: string; token: string } | null;
   /** Non-empty when only one half of the remote configuration was supplied and local mode was kept. */
@@ -154,13 +172,15 @@ function defaultObservationDir(env: Record<string, string | undefined>): string 
 }
 
 function parseToolNames(value: unknown): string[] | null {
+  // Omitted/null means every tool. An explicit array — including an empty one
+  // or one containing only blank names — is an eligibility list, so [] means none.
+  if (value === undefined || value === null) return null;
   if (!Array.isArray(value)) return null;
   const names = value
     .filter((item): item is string => typeof item === 'string')
     .map((item) => item.trim())
     .filter((item) => item.length > 0);
-  const unique = [...new Set(names)].slice(0, 64);
-  return unique.length > 0 ? unique : null;
+  return [...new Set(names)].slice(0, 64);
 }
 
 /** Resolve effective config from the row config and environment. */
@@ -218,6 +238,7 @@ export function resolveProbeConfig(
     replacePreviewChars: clampInt(input.replacePreviewChars, 80, 4000, 480),
     replaceToolNames: parseToolNames(input.replaceToolNames),
     execToolEnabled: input.execToolEnabled === true,
+    remoteTimeoutMs: clampInt(input.remoteTimeoutMs, 250, 60_000, 5000),
     remote,
     remoteWarning,
   };
@@ -442,7 +463,12 @@ export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
   });
   // A supplied remote URL+token switches tessera_probe to the HTTP service
   // through @agenticos/tessera-client; omitting both keeps the local core.
-  const core = createCoreBridge(config.remote === null ? {} : { remote: config.remote });
+  // The probe's short remoteTimeoutMs is wired into every remote request
+  // (client RemoteCoreOptions.timeoutMs) so a hanging service cannot stall the
+  // host tool result for the client's 30 s default.
+  const core = createCoreBridge(
+    config.remote === null ? {} : { remote: { ...config.remote, timeoutMs: config.remoteTimeoutMs } },
+  );
 
   /** Append an observation; construction and writing failures are swallowed. */
   const record = (kind: string, build: () => Record<string, unknown>): void => {
@@ -499,6 +525,7 @@ export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
     coreMode: core.mode,
     remoteUrl: core.remoteUrl,
     remoteWarning: config.remoteWarning,
+    remoteTimeoutMs: config.remoteTimeoutMs,
     coreApiVersion: core.apiVersion,
     coreModelVersion: core.modelVersion,
   }));
@@ -602,7 +629,26 @@ export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
     if (stage === 'default') {
       try {
         finalDecision = await replaceDecision(exec, result, decision);
-      } catch {
+      } catch (error) {
+        // The replacer is internally total; this guards only an unexpected
+        // failure. Never hide it: record an internal-error attempt and fail open.
+        let isPtc = false;
+        try {
+          isPtc = (exec as { parent?: unknown } | undefined)?.parent !== undefined;
+        } catch {
+          isPtc = false;
+        }
+        record('tools/replace', () => ({
+          stage: 'default',
+          tool,
+          callId,
+          agentId: agentIdOf(exec),
+          isPtc,
+          replaced: false,
+          reason: 'internal-error',
+          error: errorText(error),
+          ...coreErrorFields(error),
+        }));
         finalDecision = decision;
       }
     }

@@ -4,7 +4,7 @@
  *   and optionally pads its rendered output to exercise DSH result retention.
  * - tessera_probe_report: summarizes the probe's recorded hook observations.
  */
-import { contentFingerprint, inspectContent, previewJson, truncateText } from './content.js';
+import { contentFingerprint, errorText, inspectContent, previewJson, truncateText } from './content.js';
 import { coreErrorFields, type CoreBridge } from './core-bridge.js';
 import type { ObservationRecord, ProbeObserver } from './observe.js';
 import { SCHEMA_COST_METHOD, type ToolSchemaCostSummary } from './schema-cost.js';
@@ -167,7 +167,7 @@ export function buildProbeTool(deps: ToolDeps): ProbeToolDefinition {
       try {
         result = await core.exercise({ text: message, sessionId, callId });
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = errorText(error);
         observer.append('tool/execute', {
           phase: 'exit',
           tool: 'tessera_probe',

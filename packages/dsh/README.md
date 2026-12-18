@@ -62,8 +62,9 @@ profile through the DSH CLI (`dsh plugin ... add`) or a local directory link.
   - `agent/created` — records agent id, source (`startup`/`resume`/`clear`/
     `compact`), and session id; never throws. When `injectResumeNote` is
     enabled, it also queues one bounded user-role notice through
-    `Agent.inject`, idempotent per agent id; a failure is recorded and never
-    fails agent creation.
+    `Agent.inject`, deduplicated per agent id within one plugin
+    instance/process (cross-process duplicates are not prevented); a failure
+    is recorded and never fails agent creation.
 - Defaults stay observe-only: replacement and resume-note injection are
   config-gated and default `false`. The probe never blocks a tool call and
   never registers an execution tool (P-04 decision, below).
@@ -203,6 +204,15 @@ to `TesseraError('UNAVAILABLE', retryable: true)`. The probe records
 observation and rethrows the typed error as a normal DSH tool failure. Hook
 listeners keep working and replacement fails open (original result kept).
 
+The probe wires its own short per-request budget (`remoteTimeoutMs`, default
+**5000 ms**) into `createRemoteTessera` so a hanging service cannot hold the
+host tool result for the client's 30 s default. Each probe operation makes two
+requests — `tessera_probe`: ingest + search; replacement: ingest + read-back
+`get` — so the worst-case stall is about **2× `remoteTimeoutMs`** (≈10 s with
+the default). A read-back failure is recorded as `verification-failed` with
+typed `recoveryError*` fields, and replacement still returns the original
+result.
+
 Reproduction (isolated profile; uses the test-only token in the findings):
 
 ```powershell
@@ -241,12 +251,13 @@ Row config or environment:
 | `maxRecords` | `5000` (100–100000) | In-memory ring capacity; older records are dropped from memory only (the JSONL file keeps them). |
 | `remoteUrl` | `$TESSERA_PROBE_URL`, else none | Optional remote service base URL; requires `remoteToken`. |
 | `remoteToken` | `$TESSERA_PROBE_TOKEN`, else none | Optional bearer token; never recorded. |
-| `injectResumeNote` | `false` | Queue a bounded resume note via `Agent.inject` on `agent/created` (idempotent per agent id; failure isolated). |
+| `remoteTimeoutMs` | `5000` (250–60000) | Per-request timeout wired into the remote client (`RemoteCoreOptions.timeoutMs`). Worst-case stall is about 2× this value (tool: ingest + search; replacement: ingest + read-back `get`). |
+| `injectResumeNote` | `false` | Queue a bounded resume note via `Agent.inject` on `agent/created` (deduplicated per agent id within one plugin instance/process; failure isolated). |
 | `resumeNoteText` | built-in note | Note text; trimmed and bounded to 4000 chars (blank uses the default). |
 | `replaceLargeResults` | `false` | Ingest an oversized successful text-only result and return a bounded pointer/preview after ingest + read-back verify; fail-open, never replaces `value`. |
 | `replaceMinChars` | `4000` (500–1000000) | Minimum total text characters for replacement. |
-| `replacePreviewChars` | `480` (80–4000) | Preview length embedded in the returned pointer. |
-| `replaceToolNames` | all tools | Optional list of tool names eligible for replacement. |
+| `replacePreviewChars` | `480` (80–4000) | Preview length embedded in the returned pointer; the whole pointer block is capped at `replacePreviewChars + 1024`. |
+| `replaceToolNames` | all tools | Tool names eligible for replacement. Omitted/null = every tool; an explicit list restricts to those names; `[]` or only blank names = **none**. |
 | `execToolEnabled` | `false` | P-04 privileged opt-in. `true` is **refused** at activation; no execution tool is ever registered. |
 
 ### Persistence
@@ -286,21 +297,30 @@ Enabled with `replaceLargeResults: true`. The probe's **default**
 
 - It calls `next()` first and only acts on a plain `accept` decision (no
   prior `content`/`value` override), a non-error result whose content is
-  non-empty and text-only, a tool allowed by `replaceToolNames`, and total
-  text of at least `replaceMinChars`.
+  non-empty and text-only, a tool allowed by `replaceToolNames` (omitted = all;
+  explicit `[]` or only blank names = none), and total text of at least
+  `replaceMinChars`.
 - It ingests the complete text through the selected core bridge (`captureText`)
   and reads the artifact back with `get`; the pointer is returned only when
   the ingest is searchable and the read-back blocks match exactly.
-- The pointer is a single bounded text block beginning `[Tessera artifact]`
-  with artifact id, workspace, mode, stored size, and a preview bounded to
-  `replacePreviewChars`.
-- On any failure (ingest error, non-searchable, verification mismatch,
-  exception) it returns the **original decision object** unchanged. Small,
-  error, and non-text (image/structured) results are preserved. `value` is
-  never replaced — including for PTC nested calls, whose program receives
-  `value` while the durable log copy receives the content projection.
-- It is idempotent per call: a second pass returns the original decision, and
-  an already-replaced decision is left unchanged.
+- The pointer is a single strictly bounded text block beginning
+  `[Tessera artifact]` with artifact id, workspace, mode, stored size (chars
+  and UTF-8 bytes summed over the stored blocks), and a preview bounded to
+  `replacePreviewChars`. Tool/call/URL/id fields are bounded and the whole
+  block is capped at `replacePreviewChars + 1024` (`POINTER_OVERHEAD_MAX_CHARS`).
+- On any failure (ingest error, non-searchable, read-back verification
+  failure/mismatch, exception) it returns the **original decision object**
+  unchanged. Small, error, and non-text (image/structured) results are
+  preserved. Read-back failures record `verification-failed` with typed
+  `recoveryError`/`recoveryErrorName`/`recoveryErrorCode`/`recoveryRetryable`
+  fields. `value` is never replaced — including for PTC nested calls, where
+  the program receives `result.value` unchanged while the `content` projection
+  (the durable `tool/ptc-dispatch` log copy and what the program's `inspect()`
+  displays) becomes the pointer.
+- It is idempotent per call when `callId` is non-empty: a second pass returns
+  the original decision, and an already-replaced decision is left unchanged. An
+  empty `callId` is not used as a dedupe key, so distinct calls are not
+  collapsed.
 - Because the default listener is inside any enclosing spill policy, its
   small pointer is what spill sees; a pointer under budget passes through
   unchanged. This holds whether spill is outside the prepended observer or
@@ -319,12 +339,20 @@ builds a frozen user-role notice message
 'tessera-probe', form: 'notice', summary } }` (the same structural shape DSH's
 own `createUserMessage` produces; producer source kinds are merge-extensible)
 and calls `agent.inject(message)`. It is bounded to 4000 chars, deduplicated
-per agent id (a repeated creation for the same id records
-`injectFailure: 'already-injected'` and does not inject again), and wrapped so
-a throwing or missing injector is recorded (`injectFailure`) without failing
-agent creation. The observation records `agentId`, `source`, `injected`,
-`injectAttempted`, `injectFailure`, `injectDuplicate`, `injectNoteChars`, and
-`injectNoteSource`. Default is off (`injectFailure: 'disabled'`).
+per agent id **within one plugin instance/process** (a repeated creation for
+the same id in that process records `injectFailure: 'already-injected'` and
+does not inject again), and wrapped so a throwing or missing injector is
+recorded (`injectFailure`) without failing agent creation. Cross-process
+duplicates are **not** prevented: each new `dsh` process (fresh start or
+`--session-id` resume) creates the agent again and injects once for that
+creation, which is the intended resume-note behavior; there is no
+persistence-backed dedupe in Phase 0. The observation records `agentId`,
+`source`, `injected`, `injectAttempted`, `injectFailure`, `injectDuplicate`,
+`injectNoteChars`, and `injectNoteSource`. Default is off
+(`injectFailure: 'disabled'`). For the live walk, `scripts/mock-llm-server.mjs`
+records bounded `userMessageTexts` previews (first 320 chars per user message,
+never the Authorization header/token) so the coordinator can assert the note
+reached the model in both the startup and resume requests.
 
 ## Execution/sandbox decision (P-04)
 
@@ -348,12 +376,15 @@ and the reason. What remains unproved is listed in the findings (P-04).
 registered probe tools: compact JSON of `{ name, description, parameters }`
 (DSH's projected model-facing surface), with exact `chars` and UTF-8 `bytes`
 and `estimatedTokens = ceil(bytes / 4)` (`toolSchemaEstimateMethod:
-'utf8-bytes-div-4'`). This is an estimate, not a tokenizer count. To measure
-actual payload cost, `scripts/mock-llm-server.mjs` records the serialized
-schema size of every offered tool in each model request
+'utf8-bytes-div-4'`). This is an estimate, not a tokenizer count. It measures
+only the projected surface; the model payload carries a larger OpenAI tool
+wrapper, so do **not** expect these bytes to equal the request-log wire bytes.
+To measure actual payload cost, `scripts/mock-llm-server.mjs` records the
+serialized schema size of every offered tool in each model request
 (`toolSchemaTotalChars/Bytes`, `toolSchemaTotalEstimatedTokens`,
-`probeToolSchemas`), so a baseline run without the probe can be compared with
-a run with it. No new runtime dependency is introduced.
+`probeToolSchemas`); compare a run with the probe to a probe-less baseline
+profile to get the added cost (the payload delta). No new runtime dependency is
+introduced.
 
 ## Tests
 
@@ -365,8 +396,9 @@ and token redaction.
 `tests/followup.test.ts` (21 tests) covers the follow-up rows:
 
 - P-02: note injected with the expected user-message shape and outcome
-  observation; duplicate-free per agent id; failure/hostile-payload isolation;
-  note bound and `startup`/`resume`/`clear`/`compact` sources; default off.
+  observation; duplicate-free per agent id within one process;
+  failure/hostile-payload isolation; note bound and
+  `startup`/`resume`/`clear`/`compact` sources; default off.
 - P-03: pointer after ingest, bounded size/preview, value not replaced;
   small/error/non-text/policy-overridden preservation with original decision
   identity; PTC nested value untouched; remote ingest + read-back verification;
@@ -384,6 +416,22 @@ and token redaction.
 `tests/schema-cost.test.ts` (4 tests) unit-tests the estimator, UTF-8 byte
 measurement (including multibyte text), and totals.
 
+`tests/review-fixes.test.ts` (8 tests) guards the review-fix behaviors:
+`replaceToolNames` omitted vs `[]`/blank semantics; strictly bounded pointer
+with oversized tool/call fields; multi-block char/byte consistency; empty-
+`callId` dedupe non-collision; `remoteTimeoutMs` default/clamp/record and
+client wiring (hanging ingest fails `UNAVAILABLE` after the configured budget);
+read-back `get` failure recorded as `verification-failed` with typed
+`recoveryError*`; read-back timeout bounded by `remoteTimeoutMs` with
+fail-open.
+
+`tests/package.test.ts` (2 tests) guards the manifest: `engines.dsh` is pinned
+to `^0.3.0-rc.3` (current 0.3.0 line only; no 0.1/0.2/`<0.4.0-0` widening), the
+package stays private and ESM, and it has no runtime dependencies (`core` and
+`client` remain `workspace:*` devDependencies).
+
+Total: **52 tests across 5 files**.
+
 ## Known limits / not verified
 
 - The original live evidence was collected on DSH 0.3.0-rc.3; the running
@@ -391,6 +439,16 @@ measurement (including multibyte text), and totals.
   (native/PTC/remote exit 0, same 60,000 → 49,932 behavior); the full RC.4
   walk and the P-01…P-07 live walks are coordinator-owned and still owed as of
   this lane's commit.
+- Resume-note dedupe is per plugin instance/process only; cross-process
+  duplicates are not prevented (each new `dsh` process injects once on its
+  agent creation). No persistence-backed dedupe exists in Phase 0.
+- `remoteTimeoutMs` bounds each remote request, not a whole operation:
+  worst-case stall is about 2× `remoteTimeoutMs` (ingest + search for the tool;
+  ingest + read-back `get` for replacement). The default 5000 ms bounds those
+  two-request paths to about 10 s; the client's 30 s default is not used.
+- PTC nested replacement is fake-context verified for value preservation; the
+  durable `tool/ptc-dispatch` log copy / `inspect()` change and the PTC+
+  replacement live variant (W-P03) remain owed.
 - No real LLM provider was called; live runs used the local mock server.
   Real-provider streaming/replay compatibility is unverified.
 - Remote mode was live-confirmed only against the local Phase 0 service

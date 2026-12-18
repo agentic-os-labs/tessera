@@ -9,9 +9,14 @@
 #
 # Defaults are observe-only. Opt-in modes (all default false):
 #   - injectResumeNote: inject a bounded note through Agent.inject on agent/created
-#     (idempotent per agent id; failure never fails agent creation);
+#     (deduplicated per agent id within one plugin instance/process; each new
+#     dsh process injects once for its own agent creation; cross-process
+#     duplicates are not prevented; failure never fails agent creation);
 #   - replaceLargeResults: ingest an oversized successful text result and return
-#     a bounded pointer/preview only after ingest + read-back verify succeeds.
+#     a strictly bounded pointer/preview only after ingest + read-back verify
+#     succeeds (fail-open; never replaces value).
+# remoteTimeoutMs bounds each remote request (default 5000 ms; worst-case
+# operation stall about 2x that: ingest+search, or ingest+read-back get).
 # No execution tool is registered: execToolEnabled defaults false and true is
 # refused (disabled-by-default; see docs/probe/dsh-probe-findings.md P-04).
 #
@@ -32,7 +37,8 @@
         # replaceLargeResults: false
         # replaceMinChars: 4000
         # replacePreviewChars: 480
-        # replaceToolNames: [tessera_probe]
+        # replaceToolNames: [tessera_probe]   # omitted/null = all tools; [] or blank names = none
         # execToolEnabled: false
+        # remoteTimeoutMs: 5000               # per remote request (250-60000); worst-case op ~2x
         # remoteUrl: http://127.0.0.1:8797
         # remoteToken: !!js process.env.TESSERA_PROBE_TOKEN || null
