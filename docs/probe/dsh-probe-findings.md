@@ -2,7 +2,7 @@
 
 Date: 2026-12-18
 Harness: DeepSeek Harness `0.3.0-rc.3` (`dsh --version` → `0.3.0-rc.3`)
-Repository: `C:\Workspace\agentic-os-labs\tessera` (the lead brief said `agenticos-labs`; the actual checkout is `agentic-os-labs`)
+Repository: `C:\Workspace\agenticos\tessera`
 Probe package: `packages/dsh` (`@agenticos/tessera-dsh 0.0.1`)
 
 ## Verdict
@@ -104,7 +104,7 @@ and `apply`.
 ### Build, typecheck, unit tests
 
 ```powershell
-cd C:\Workspace\agentic-os-labs\tessera
+cd C:\Workspace\agenticos\tessera
 pnpm install --filter @agenticos/tessera-dsh
 pnpm --filter @agenticos/tessera-dsh typecheck
 pnpm --filter @agenticos/tessera-dsh test
@@ -140,7 +140,7 @@ Observed:
 
 - `dsh plugin ... add` output: `+ @agenticos/tessera-dsh 0.0.1 <- ..\...\packages\dsh`;
   the temp profile's `package.json` gained
-  `"@agenticos/tessera-dsh": "link:C:/Workspace/agentic-os-labs/tessera/packages/dsh"`
+  `"@agenticos/tessera-dsh": "link:C:/Workspace/agenticos/tessera/packages/dsh"`
   and added `@agenticos/tessera-dsh` to `dsh.profile.bundles` automatically.
 - `dsh --profile probe --dump-config` exited 0 with empty stderr and included:
 
@@ -192,7 +192,7 @@ was made.
 Terminal 1 (local mock, no external requests):
 
 ```powershell
-cd C:\Workspace\agentic-os-labs\tessera\packages\dsh
+cd C:\Workspace\agenticos\tessera\packages\dsh
 $root = Join-Path $env:TEMP 'tessera-dsh-probe'
 $env:MOCK_LLM_PORT = '17991'
 $env:MOCK_LLM_LOG = Join-Path $root 'mock-llm-requests.jsonl'
@@ -447,7 +447,7 @@ not get outside an already-prepended spill policy.
 Terminal 1 — local Tessera service (in-memory, test-only token):
 
 ```powershell
-cd C:\Workspace\agentic-os-labs\tessera
+cd C:\Workspace\agenticos\tessera
 $env:TESSERA_TOKEN = 'tessera-probe-test-token'   # test-only, not a real credential
 $env:TESSERA_PORT = '8797'
 $env:TESSERA_HOST = '127.0.0.1'
@@ -469,7 +469,7 @@ Tessera service listening on http://127.0.0.1:8797
 Terminal 2 — local mock LLM (same server as runs 2/3):
 
 ```powershell
-cd C:\Workspace\agentic-os-labs\tessera\packages\dsh
+cd C:\Workspace\agenticos\tessera\packages\dsh
 $root = Join-Path $env:TEMP 'tessera-dsh-probe'
 $env:MOCK_LLM_PORT = '17991'
 $env:MOCK_LLM_LOG = Join-Path $root 'remote-llm-requests.jsonl'
@@ -717,7 +717,7 @@ shows the model-visible text contained `core: mode=local` and received
 Reproduce build + unit tests:
 
 ```powershell
-cd C:\Workspace\agentic-os-labs\tessera
+cd C:\Workspace\agenticos\tessera
 pnpm install --filter @agenticos/tessera-dsh
 pnpm --filter @agenticos/tessera-dsh typecheck
 pnpm --filter @agenticos/tessera-dsh test
@@ -764,13 +764,13 @@ token):
 
 ```powershell
 # Terminal 1: local Tessera service
-cd C:\Workspace\agentic-os-labs\tessera
+cd C:\Workspace\agenticos\tessera
 $env:TESSERA_TOKEN = 'tessera-probe-test-token'
 $env:TESSERA_PORT = '8797'
 node .\packages\service\lib\cli.js
 
 # Terminal 2: local mock LLM
-cd C:\Workspace\agentic-os-labs\tessera\packages\dsh
+cd C:\Workspace\agenticos\tessera\packages\dsh
 $root = Join-Path $env:TEMP 'tessera-dsh-probe'
 $env:MOCK_LLM_PORT = '17991'
 $env:MOCK_LLM_MESSAGE = 'remote hello from dsh probe'

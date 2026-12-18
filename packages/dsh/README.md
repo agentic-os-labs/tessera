@@ -59,7 +59,7 @@ profile through the DSH CLI (`dsh plugin ... add`) or a local directory link.
 ## Build, typecheck, test
 
 ```powershell
-cd C:\Workspace\agentic-os-labs\tessera
+cd C:\Workspace\agenticos\tessera
 pnpm install --filter @agenticos/tessera-dsh
 pnpm --filter @agenticos/tessera-dsh typecheck
 pnpm --filter @agenticos/tessera-dsh test
@@ -180,7 +180,7 @@ Reproduction (isolated profile; uses the test-only token in the findings):
 
 ```powershell
 # Terminal 1: local Tessera service
-cd C:\Workspace\agentic-os-labs\tessera
+cd C:\Workspace\agenticos\tessera
 $env:TESSERA_TOKEN = 'tessera-probe-test-token'   # test-only value
 $env:TESSERA_PORT = '8797'
 node .\packages\service\lib\cli.js

@@ -28,7 +28,7 @@ The approved scope is **Tessera build plan v3**: a harness-neutral, cloud-shaped
 
 ## 2. What exists
 
-Repository: `C:\Workspace\agentic-os-labs\tessera` (Tessera only; not the Agentic OS docs repo).
+Repository: `C:\Workspace\agenticos\tessera` (Tessera only; not the Agentic OS docs repo).
 
 | Package | Files / role | Runtime deps |
 |---|---|---|
@@ -61,7 +61,7 @@ Full detail: [`docs/architecture.md`](./architecture.md).
 ## 4. Verification run (all commands exit 0)
 
 ```powershell
-cd C:\Workspace\agentic-os-labs\tessera
+cd C:\Workspace\agenticos\tessera
 pnpm build
 pnpm test
 ```
