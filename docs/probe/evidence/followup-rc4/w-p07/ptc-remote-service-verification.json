@@ -1,0 +1,38 @@
+﻿{
+    "ok":  true,
+    "result":  {
+                   "artifact":  {
+                                    "id":  "art_bd9753a935feb4d736ee74f37adae855",
+                                    "workspaceId":  "ws_dsh_probe",
+                                    "contentHash":  "821285fa1e0958184126f553f4bd08334c05acd0b7e930e54bee7f7c1b58f703",
+                                    "byteSize":  25,
+                                    "estimatedTokens":  7,
+                                    "blockKinds":  [
+                                                       "text"
+                                                   ],
+                                    "hasStructuredData":  false,
+                                    "hasBinary":  false,
+                                    "origin":  {
+                                                   "workspaceId":  "ws_dsh_probe",
+                                                   "sessionId":  "session-c9dbb75b-191c-4eed-b48c-67a8cd5c34f2",
+                                                   "principalId":  "dsh_probe",
+                                                   "source":  {
+                                                                  "kind":  "tool",
+                                                                  "name":  "tessera_probe",
+                                                                  "callId":  "call_chatcmpl-probe-1:ptc:1"
+                                                              },
+                                                   "createdAt":  "2026-12-18T21:04:20.045Z"
+                                               },
+                                    "searchable":  true,
+                                    "createdAt":  "2026-12-18T21:04:20.045Z"
+                                },
+                   "blocks":  [
+                                  {
+                                      "kind":  "text",
+                                      "text":  "ptc remote followup probe"
+                                  }
+                              ],
+                   "totalBlocks":  1,
+                   "truncated":  false
+               }
+}
