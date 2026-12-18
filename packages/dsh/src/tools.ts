@@ -4,15 +4,28 @@
  *   and optionally pads its rendered output to exercise DSH result retention.
  * - tessera_probe_report: summarizes the probe's recorded hook observations.
  */
-import { contentFingerprint, inspectContent, previewJson, truncateText } from './content.js';
-import type { CoreBridge } from './core-bridge.js';
+import { contentFingerprint, errorText, inspectContent, previewJson, truncateText } from './content.js';
+import { coreErrorFields, type CoreBridge } from './core-bridge.js';
 import type { ObservationRecord, ProbeObserver } from './observe.js';
+import { SCHEMA_COST_METHOD, type ToolSchemaCostSummary } from './schema-cost.js';
 import type { ContentBlockLike, ProbeToolDefinition, ToolExecutionLike } from './types.js';
 
 export interface ToolDeps {
   readonly observer: ProbeObserver;
   readonly core: CoreBridge;
   readonly maxPreviewChars: number;
+  /** P-06: measured schema costs for the registered probe tools, when known. */
+  readonly schemaCosts?: ToolSchemaCostSummary;
+  /** P-04: recorded execution decision for the report. */
+  readonly execution?: { readonly tool: string; readonly reason: string };
+}
+
+function isNestedExecution(exec: unknown): boolean {
+  try {
+    return (exec as { parent?: unknown } | undefined)?.parent !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 export interface ProbeValue {
@@ -132,19 +145,21 @@ export function buildProbeTool(deps: ToolDeps): ProbeToolDefinition {
       const callId = asString(exec.callId).length > 0 ? asString(exec.callId) : `tessera_probe_${Date.now()}`;
       const agentId = asString(exec.agent?.id);
       const sessionId = agentId.length > 0 ? agentId : 'session_dsh_probe';
+      const nested = isNestedExecution(exec);
 
       observer.append('tool/execute', {
         phase: 'enter',
         tool: 'tessera_probe',
         callId,
         agentId,
+        nested,
         message: truncateText(message, deps.maxPreviewChars),
         padChars,
         fail: shouldFail,
       });
       if (shouldFail) {
         const reason = 'tessera_probe intentional failure (fail=true)';
-        observer.append('tool/execute', { phase: 'exit', tool: 'tessera_probe', callId, ok: false, error: reason });
+        observer.append('tool/execute', { phase: 'exit', tool: 'tessera_probe', callId, ok: false, nested, error: reason, errorName: 'Error' });
         throw new Error(reason);
       }
 
@@ -152,8 +167,16 @@ export function buildProbeTool(deps: ToolDeps): ProbeToolDefinition {
       try {
         result = await core.exercise({ text: message, sessionId, callId });
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        observer.append('tool/execute', { phase: 'exit', tool: 'tessera_probe', callId, ok: false, error: reason });
+        const reason = errorText(error);
+        observer.append('tool/execute', {
+          phase: 'exit',
+          tool: 'tessera_probe',
+          callId,
+          ok: false,
+          nested,
+          error: reason,
+          ...coreErrorFields(error),
+        });
         throw error;
       }
 
@@ -181,6 +204,8 @@ export function buildProbeTool(deps: ToolDeps): ProbeToolDefinition {
         tool: 'tessera_probe',
         callId,
         ok: true,
+        nested,
+        coreMode: value.coreMode,
         artifactId: value.artifactId,
         created: value.created,
         searchable: value.searchable,
@@ -211,6 +236,27 @@ interface SpillObservation {
   anyTextHasSpillNotice: boolean;
 }
 
+interface InjectionObservation {
+  seq: number;
+  agentId: string;
+  source: string;
+  injected: boolean;
+  injectFailure: string;
+  injectDuplicate: boolean;
+}
+
+interface ReplacementObservation {
+  seq: number;
+  tool: string;
+  callId: string;
+  isPtc: boolean;
+  replaced: boolean;
+  reason: string;
+  artifactId: string;
+  originalChars: number;
+  pointerChars: number;
+}
+
 interface ReportValue {
   observationDir: string;
   observationFile: string;
@@ -226,6 +272,15 @@ interface ReportValue {
   remoteUrl: string;
   counts: Array<{ kind: string; count: number }>;
   spillObservations: SpillObservation[];
+  injections: InjectionObservation[];
+  replacements: ReplacementObservation[];
+  toolSchemaCosts: Array<{ name: string; chars: number; bytes: number; estimatedTokens: number }>;
+  toolSchemaTotalChars: number;
+  toolSchemaTotalBytes: number;
+  toolSchemaEstimatedTokens: number;
+  toolSchemaEstimateMethod: string;
+  executionTool: string;
+  executionReason: string;
   events: ReportEvent[];
   limit: number;
   sinceSeq: number;
@@ -257,7 +312,9 @@ function summarizeRecord(record: ObservationRecord): string {
       case 'plugin/apply':
         return `plugin applied: core v${String(record.coreApiVersion)}/${String(record.coreModelVersion)}, observations -> ${asString(record.observationFile)}, captureArguments=${String(record.captureArguments)}, observeOuter=${String(record.observeOuter)}, observeResult=${String(record.observeResult)}, injectOnCreate=${String(record.injectOnCreate)}`;
       case 'agent/created':
-        return `agent/created id=${asString(record.agentId) || '?'} source=${asString(record.source) || '?'}`;
+        return `agent/created id=${asString(record.agentId) || '?'} source=${asString(record.source) || '?'} injected=${String(record.injected === true)} failure=${asString(record.injectFailure) || 'none'}`;
+      case 'tools/replace':
+        return `tools/replace tool=${tool} call=${asString(record.callId)} isPtc=${String(record.isPtc === true)} replaced=${String(record.replaced === true)} reason=${asString(record.reason)}${record.artifactId !== undefined ? ` artifact=${asString(record.artifactId)}` : ''}${record.originalChars !== undefined ? ` originalChars=${String(record.originalChars)} pointerChars=${String(record.pointerChars ?? 0)}` : ''}`;
       case 'tools/pre-execute':
         if (phase === 'enter') {
           return `pre-execute enter tool=${tool}${record.argumentsPreview !== undefined ? ` args=${String(record.argumentsPreview)}` : ''}`;
@@ -373,6 +430,61 @@ const REPORT_OUTPUT_SCHEMA: Record<string, unknown> = {
         additionalProperties: false,
       },
     },
+    injections: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          seq: { type: 'integer' },
+          agentId: { type: 'string' },
+          source: { type: 'string' },
+          injected: { type: 'boolean' },
+          injectFailure: { type: 'string' },
+          injectDuplicate: { type: 'boolean' },
+        },
+        required: ['seq', 'agentId', 'source', 'injected', 'injectFailure', 'injectDuplicate'],
+        additionalProperties: false,
+      },
+    },
+    replacements: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          seq: { type: 'integer' },
+          tool: { type: 'string' },
+          callId: { type: 'string' },
+          isPtc: { type: 'boolean' },
+          replaced: { type: 'boolean' },
+          reason: { type: 'string' },
+          artifactId: { type: 'string' },
+          originalChars: { type: 'integer' },
+          pointerChars: { type: 'integer' },
+        },
+        required: ['seq', 'tool', 'callId', 'isPtc', 'replaced', 'reason', 'artifactId', 'originalChars', 'pointerChars'],
+        additionalProperties: false,
+      },
+    },
+    toolSchemaCosts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          chars: { type: 'integer' },
+          bytes: { type: 'integer' },
+          estimatedTokens: { type: 'integer' },
+        },
+        required: ['name', 'chars', 'bytes', 'estimatedTokens'],
+        additionalProperties: false,
+      },
+    },
+    toolSchemaTotalChars: { type: 'integer' },
+    toolSchemaTotalBytes: { type: 'integer' },
+    toolSchemaEstimatedTokens: { type: 'integer' },
+    toolSchemaEstimateMethod: { type: 'string' },
+    executionTool: { type: 'string' },
+    executionReason: { type: 'string' },
     events: {
       type: 'array',
       items: {
@@ -395,17 +507,51 @@ const REPORT_OUTPUT_SCHEMA: Record<string, unknown> = {
   required: [
     'observationDir', 'observationFile', 'fileExists', 'fileLines', 'total', 'droppedFromMemory',
     'writeErrors', 'lastWriteError', 'coreApiVersion', 'coreModelVersion', 'coreMode', 'remoteUrl', 'counts',
-    'spillObservations', 'events', 'limit', 'sinceSeq',
+    'spillObservations', 'injections', 'replacements', 'toolSchemaCosts', 'toolSchemaTotalChars',
+    'toolSchemaTotalBytes', 'toolSchemaEstimatedTokens', 'toolSchemaEstimateMethod', 'executionTool',
+    'executionReason', 'events', 'limit', 'sinceSeq',
   ],
   additionalProperties: false,
 };
 
+function injectionObservations(records: readonly ObservationRecord[]): InjectionObservation[] {
+  return records
+    .filter((record) => asString(record.kind) === 'agent/created')
+    .slice(-10)
+    .map((record) => ({
+      seq: typeof record.seq === 'number' ? record.seq : 0,
+      agentId: asString(record.agentId),
+      source: asString(record.source),
+      injected: record.injected === true,
+      injectFailure: asString(record.injectFailure),
+      injectDuplicate: record.injectDuplicate === true,
+    }));
+}
+
+function replacementObservations(records: readonly ObservationRecord[]): ReplacementObservation[] {
+  return records
+    .filter((record) => asString(record.kind) === 'tools/replace')
+    .slice(-10)
+    .map((record) => ({
+      seq: typeof record.seq === 'number' ? record.seq : 0,
+      tool: asString(record.tool),
+      callId: asString(record.callId),
+      isPtc: record.isPtc === true,
+      replaced: record.replaced === true,
+      reason: asString(record.reason),
+      artifactId: asString(record.artifactId),
+      originalChars: typeof record.originalChars === 'number' ? record.originalChars : 0,
+      pointerChars: typeof record.pointerChars === 'number' ? record.pointerChars : 0,
+    }));
+}
+
 /** Build the `tessera_probe_report` tool definition. */
 export function buildReportTool(deps: ToolDeps): ProbeToolDefinition {
   const { observer, core } = deps;
+  const execution = deps.execution ?? { tool: 'disabled', reason: '' };
   return {
     name: 'tessera_probe_report',
-    description: 'Read the Tessera DSH probe observations: counts by hook, recent events in sequence order, and every post-execute / PTC dispatch-log / final result where a DSH spill notice was detected.',
+    description: 'Read the Tessera DSH probe observations: counts by hook, recent events in sequence order, every post-execute / PTC dispatch-log / final result where a DSH spill notice was detected, resume-note injection outcomes, result-replacement outcomes, and probe tool schema cost estimates.',
     parameters: {
       type: 'object',
       properties: {
@@ -429,9 +575,15 @@ export function buildReportTool(deps: ToolDeps): ProbeToolDefinition {
           `observations: ${value.total} retained in memory (${value.droppedFromMemory} dropped); file=${value.observationFile} exists=${value.fileExists} lines=${value.fileLines}`,
           `write errors: ${value.writeErrors}${value.lastWriteError.length > 0 ? ` (${value.lastWriteError})` : ''}`,
           `core: mode=${value.coreMode}${value.remoteUrl.length > 0 ? ` url=${value.remoteUrl}` : ''} apiVersion=${value.coreApiVersion} modelVersion=${value.coreModelVersion}`,
+          `execution: ${value.executionTool}${value.executionReason.length > 0 ? ` (${value.executionReason})` : ''}`,
+          `tool schema: ${value.toolSchemaCosts.map((cost) => `${cost.name}=${cost.bytes}B/~${cost.estimatedTokens}tok`).join(', ') || 'none'}; total ${value.toolSchemaTotalBytes}B / ~${value.toolSchemaEstimatedTokens} tok (estimate: ${value.toolSchemaEstimateMethod})`,
           `counts: ${value.counts.map((item) => `${item.kind}=${item.count}`).join(', ') || 'none'}`,
           `spill observations: ${value.spillObservations.length}`,
           ...value.spillObservations.map((item) => `  #${item.seq} ${item.kind}[${item.stage}] tool=${item.tool} first=${item.firstTextHasSpillNotice} any=${item.anyTextHasSpillNotice}`),
+          `injections: ${value.injections.length}`,
+          ...value.injections.map((item) => `  #${item.seq} agent=${item.agentId || '?'} source=${item.source || '?'} injected=${item.injected} duplicate=${item.injectDuplicate} failure=${item.injectFailure || 'none'}`),
+          `replacements: ${value.replacements.length}`,
+          ...value.replacements.map((item) => `  #${item.seq} tool=${item.tool} call=${item.callId} isPtc=${item.isPtc} replaced=${item.replaced} reason=${item.reason}${item.artifactId.length > 0 ? ` artifact=${item.artifactId}` : ''} originalChars=${item.originalChars} pointerChars=${item.pointerChars}`),
           `events (last ${value.events.length}, sinceSeq=${value.sinceSeq}):`,
           ...value.events.map((event) => `  #${event.seq} ${event.kind}${event.stage !== undefined ? `[${event.stage}]` : ''} ${event.summary}`),
         ];
@@ -442,6 +594,9 @@ export function buildReportTool(deps: ToolDeps): ProbeToolDefinition {
       const args = isRecord(rawArgs) ? rawArgs : {};
       const limit = clampInt(args.limit, 1, 100, 20);
       const sinceSeq = clampInt(args.sinceSeq, 0, Number.MAX_SAFE_INTEGER, 0);
+      // Read at execution time: the summary is computed once the report tool's
+      // own definition exists (its schema is part of the measured surface).
+      const schemaCosts = deps.schemaCosts;
       const status = observer.fileStatus();
       const spillObservations = observer.records
         .filter(isSpillRecord)
@@ -462,6 +617,20 @@ export function buildReportTool(deps: ToolDeps): ProbeToolDefinition {
         remoteUrl: core.remoteUrl,
         counts: observer.countByKind(),
         spillObservations,
+        injections: injectionObservations(observer.records),
+        replacements: replacementObservations(observer.records),
+        toolSchemaCosts: (schemaCosts?.tools ?? []).map((cost) => ({
+          name: cost.name,
+          chars: cost.chars,
+          bytes: cost.bytes,
+          estimatedTokens: cost.estimatedTokens,
+        })),
+        toolSchemaTotalChars: schemaCosts?.totalChars ?? 0,
+        toolSchemaTotalBytes: schemaCosts?.totalBytes ?? 0,
+        toolSchemaEstimatedTokens: schemaCosts?.totalEstimatedTokens ?? 0,
+        toolSchemaEstimateMethod: schemaCosts?.estimateMethod ?? SCHEMA_COST_METHOD,
+        executionTool: execution.tool,
+        executionReason: execution.reason,
         events: observer.recent(limit, sinceSeq).map(toEvent),
         limit,
         sinceSeq,

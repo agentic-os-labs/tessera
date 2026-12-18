@@ -110,6 +110,20 @@ DSH-specific concerns remain in `@agenticos/tessera-dsh`:
 - execution through a confined host runner;
 - plugin configuration and packaging.
 
+**Phase 0 follow-up status (probe-followup lane, 2026-12-18):** the probe now
+implements config-gated real `post-execute` content replacement (default
+listener; ingest → read-back verify → bounded pointer; fail-open; never
+`value`; cooperates with an enclosing spill policy), config-gated bounded
+`Agent.inject` resume notes on `agent/created` (deduplicated per agent id within
+one plugin instance/process; cross-process duplicates are not prevented;
+failure-isolated), typed remote failure recording, a short per-request remote
+timeout (`remoteTimeoutMs`, default 5000 ms), and a default observation
+state path under `<DSH_HOME>/state/tessera-dsh-probe` mirroring
+`@deepseek-ai/dsh-home-paths`. These are fake-context/unit/typecheck verified;
+live walks are owed to the coordinator. The probe stays on the DSH 0.3.0 line
+(`engines.dsh: ^0.3.0-rc.3`; current runtime 0.3.0-rc.4) with no 0.1/0.2
+back-support.
+
 Phase 0 probe details and live findings are in `docs/probe/` and the Agentic OS precheck note (`2026-12-18-dsh-feasibility-precheck.md`).
 
 ## 5. Phase 0 reference implementation vs production
@@ -130,5 +144,5 @@ The production local store (`store-sqlite`), service hardening and sync arrive i
 - Ingestion transaction/outbox design for the hosted store.
 - Bidirectional sync protocol, conflict policy and deletion propagation.
 - Local SQLite schema and migration strategy.
-- Token estimation strategy and exact performance budgets.
-- DSH execution runner selection (native PTC runtime vs sandbox+subprocess vs disabled-by-default privileged mode).
+- Token estimation strategy and exact performance budgets. (The probe's P-06 schema-cost measurement uses exact UTF-8 bytes and `ceil(bytes/4)` only as an estimate.)
+- DSH execution runner selection — **Phase 0 decision (P-04):** disabled by default; no execution tool is registered and a privileged opt-in is refused. A future `ctx_execute` must resolve the session `ctx.sandboxPolicy` and run only `ctx.sandbox.confine`-wrapped argv (or reuse the confined PTC runtime) through `ctx.subprocess`; the confined path and partial Windows ACL enforcement remain unproved.

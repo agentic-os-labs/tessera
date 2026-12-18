@@ -1,0 +1,86 @@
+Tessera DSH probe — probe-followup lane (P-01..P-07 + review-fix delta) scoped gate evidence
+Lane: probe-followup | Branch: lane/probe-followup | Base: 712e1db289c7d24afc2df3e3ecd5876bbc87ee91
+First lane commit: 4537807 | Review-fix delta commit: see git log on lane/probe-followup
+Date: 2026-12-18 | Worktree: C:\Workspace\agenticos\.dsh\worktrees\tessera-probe-followup
+Live DSH/service/mock runs: NOT run by this lane (coordinator-only). No core/service/client source edits.
+
+== 1. Parent-failing proof A: new P-02..P-07 tests before src changes (base 712e1db) ==
+Prerequisites: pnpm --filter @agenticos/tessera-core build (exit 0), pnpm --filter @agenticos/tessera-client build (exit 0); generated lib/ only, no core/client source edits.
+Command: pnpm --filter @agenticos/tessera-dsh test
+Result: exit 1 | Test Files 2 failed | 1 passed (3) | Tests 21 failed | 17 passed (38)
+Existing rc.3 baseline suite: tests/plugin.test.ts 17 passed (unchanged).
+New tests failing on the base parent (named):
+× P-02 agent.inject resume note > injects a bounded resume note on agent/created when enabled and records the outcome 24ms
+× P-02 agent.inject resume note > is idempotent per agent id: repeated creation does not inject a duplicate note 5ms
+× P-02 agent.inject resume note > isolates injection failures and hostile payloads without failing agent creation 18ms
+× P-02 agent.inject resume note > bounds the resume note and covers startup, resume, clear and compact sources 6ms
+× P-02 agent.inject resume note > leaves injection off by default and records why 6ms
+× P-03 post-execute content replacement > replaces an oversized successful text result with a bounded pointer after ingest 7ms
+× P-03 post-execute content replacement > preserves small, error, non-text and policy-overridden results, returning the original decision 14ms
+× P-03 post-execute content replacement > never replaces value and keeps a PTC nested call value untouched 4ms
+× P-03 post-execute content replacement > fails open on ingest failure, keeping the original decision and host output intact 7ms
+× P-03 post-execute content replacement > is idempotent per call and leaves an already-replaced decision unchanged 4ms
+× P-03 post-execute content replacement > cooperates with a spill policy mounted outside or between the probe listeners 10ms
+× P-03 post-execute content replacement > ingests and verifies the complete result through the remote service when configured 4ms
+× P-03 post-execute content replacement > limits replacement to configured tool names 5ms
+× P-04 execution/sandbox decision > registers no execution tool and records the disabled-by-default decision 5ms
+× P-04 execution/sandbox decision > refuses an explicitly privileged execution option instead of running unconfined 3ms
+× P-05 DSH state directory helper > defaults plugin state under the DSH home state directory and keeps explicit overrides 3ms
+× P-05 DSH state directory helper > writes observations under the DSH home state path when no explicit directory is given 3ms
+× P-06 tool schema token cost > records probe tool schema cost estimates at apply and reports them 3ms
+× P-07 remote-mode edge cases > runs a PTC nested probe call through the same remote core bridge 13ms
+× P-07 remote-mode edge cases > maps a remote auth failure to a typed error, records it, and leaves host hooks intact 6ms
+× P-07 remote-mode edge cases > maps a remote network failure to UNAVAILABLE and fails open on replacement 10ms
+New module absent on the base parent: tests/schema-cost.test.ts failed to resolve ../src/schema-cost.js (module did not exist).
+
+== 1b. Parent-failing proof B: review-fix tests before fix code (first lane commit 4537807) ==
+Command: pnpm --filter @agenticos/tessera-dsh test
+Result: exit 1 | Test Files 1 failed | 4 passed (5) | Tests 8 failed | 44 passed (52)
+× review fixes: replacement configuration and pointer bounds > distinguishes omitted replaceToolNames (all tools) from an explicit empty/blank list (none) 37ms
+× review fixes: replacement configuration and pointer bounds > strictly bounds the pointer block, including oversized tool and call fields 36ms
+× review fixes: replacement configuration and pointer bounds > keeps multi-block char and byte counts consistent (sum of blocks, no separator bytes) 53ms
+× review fixes: replacement configuration and pointer bounds > does not collide dedupe keys for distinct calls with an empty callId 36ms
+× review fixes: remote timeout and read-back recovery > resolves remoteTimeoutMs with a short default and sane clamp, and records it 5ms
+× review fixes: remote timeout and read-back recovery > wires remoteTimeoutMs into the remote client so a hanging request fails UNAVAILABLE 36ms
+× review fixes: remote timeout and read-back recovery > propagates a read-back get failure as verification-failed with typed recovery error fields 53ms
+× review fixes: remote timeout and read-back recovery > bounds read-back wait by remoteTimeoutMs and fails open with verification-failed 24ms
+New guard that passes already (not a parent-failing behavior): tests/package.test.ts engines.dsh pin + private/no-runtime-deps manifest guard.
+
+== 2. Green scoped gates (final state on lane/probe-followup, after review fixes) ==
+Command: pnpm --filter @agenticos/tessera-dsh typecheck -> exit 0 (tsc -p tsconfig.json --noEmit; no diagnostics).
+Command: pnpm --filter @agenticos/tessera-dsh test -> exit 0
+  ✓ tests/package.test.ts (2 tests) 11ms
+  ✓ tests/schema-cost.test.ts (4 tests) 15ms
+  ✓ tests/review-fixes.test.ts (8 tests) 132ms
+  ✓ tests/plugin.test.ts (17 tests) 197ms
+  ✓ tests/followup.test.ts (21 tests) 251ms
+  Test Files  5 passed (5)
+  Tests  52 passed (52)
+  Duration  2.69s (transform 1.38s, setup 0ms, collect 3.29s, tests 605ms, environment 2ms, prepare 4.08s)
+Command: pnpm --filter @agenticos/tessera-dsh build -> exit 0
+  Built packages\dsh\lib\index.js (107855 bytes)
+  Bundled Tessera Core modules: packages\core\lib\version.js, packages\core\lib\ids.js, packages\core\lib\errors.js, packages\core\lib\model.js, packages\core\lib\operations.js, packages\core\lib\ports.js, packages\core\lib\hash.js, packages\core\lib\core.js, packages\core\lib\memory.js, packages\core\lib\index.js
+  Bundled Tessera Client modules: packages\client\lib\client.js, packages\client\lib\index.js
+  Exports: EXECUTION_DECISION, EXECUTION_REASON, PROBE_VERSION, STATE_OWNER, apply, buildProbeTool, buildReportTool, inject, name, resolveProbeConfig
+
+== 3. engines.dsh compatibility check (read-only; installed semver with DSH includePrerelease rule) ==
+Range: ^0.3.0-rc.3 (unchanged; no widening, no 0.1/0.2 back-support); guarded by tests/package.test.ts.
+0.1.7-rc.2 false | 0.2.0 false | 0.2.9 false | 0.3.0-rc.2 false | 0.3.0-rc.3 true | 0.3.0-rc.4 true
+0.3.0 true | 0.3.1 true | 0.3.9 true | 0.4.0-0 false | 0.4.0 false
+Widened >=0.1.7-rc.2 <0.4.0-0 would accept 0.2.5: true (rejected by owner policy; remains reverted).
+
+== 4. Review-fix coverage map ==
+1 W-P05 recipe uses common $root/dsh-home (profile exists) | 2 service get uses $artifact.result.blocks[0].text.Length
+3 replaceToolNames []/blank = none, omitted = all (test + docs) | 4 remoteTimeoutMs default 5000, clamp 250-60000, wired + timeout tests + worst-case 2x docs
+5 cross-process dedupe claims narrowed (README/findings/cordis/architecture/phase0) | 6 pointer strictly bounded (previewChars + 1024; fields bounded) + test
+7 PTC nested durable-log/inspect change documented + probe-replace-tools.patch.yml PTC variant recipe | 8 read-back recoveryError* propagated + tests
+9 empty callId not a dedupe key + test | 10 tools.ts uses errorText | 11 outer catch records internal-error tools/replace
+12 multi-block chars/bytes sums consistent + test | 13 tests/package.test.ts engines guard | 14 W-P04 negative accepts nonzero exit or warning, no plugin/apply + no exec tool
+15 mock-llm-server logs bounded userMessageTexts; W-P02 asserts note in startup + resume requests | 16 W-P07 fresh mock per sub-run
+17 W-P01 explicit no-replacement remote baseline | 18 schema cost precision (projection vs wire; payload delta) + ledger fixed
+19 phase0 report section 4 marked original pre-lane run, cross-ref 4.1 | 20 DSH_HOME trim difference + local helper duplication noted explicitly
+
+== 5. Not verified by this lane (coordinator walks owed) ==
+W-P01..W-P07 live walks (incl. PTC+replacement variant and model-visible resume-note assertion); clear/compact agent/created live
+(no emitting path found in installed rc.4 packages); live remote auth/network failure, remote timeout and replacement fail-open;
+hosted cloud OPS-01 (owner-only).

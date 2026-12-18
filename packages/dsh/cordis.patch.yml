@@ -3,8 +3,22 @@
 # The row is installed into an isolated profile; it inserts one host-only
 # plugin that registers the tessera_probe and tessera_probe_report tools and
 # observes the tool/agent hooks. No config is required: observations go to
-# $TESSERA_PROBE_DIR/observations.jsonl when that variable is set, otherwise
-# to <os tmpdir>/tessera-dsh-probe/observations.jsonl.
+# TESSERA_PROBE_DIR/observations.jsonl when that variable or observationDir is
+# set, otherwise to <DSH_HOME>/state/tessera-dsh-probe/observations.jsonl
+# (DSH_HOME defaults to ~/.dsh — the DSH state category path).
+#
+# Defaults are observe-only. Opt-in modes (all default false):
+#   - injectResumeNote: inject a bounded note through Agent.inject on agent/created
+#     (deduplicated per agent id within one plugin instance/process; each new
+#     dsh process injects once for its own agent creation; cross-process
+#     duplicates are not prevented; failure never fails agent creation);
+#   - replaceLargeResults: ingest an oversized successful text result and return
+#     a strictly bounded pointer/preview only after ingest + read-back verify
+#     succeeds (fail-open; never replaces value).
+# remoteTimeoutMs bounds each remote request (default 5000 ms; worst-case
+# operation stall about 2x that: ingest+search, or ingest+read-back get).
+# No execution tool is registered: execToolEnabled defaults false and true is
+# refused (disabled-by-default; see docs/probe/dsh-probe-findings.md P-04).
 #
 # Local in-memory core mode is the default. Optional remote mode uses the
 # Tessera HTTP service: set BOTH remoteUrl and remoteToken here (or
@@ -18,5 +32,13 @@
         captureArguments: true
         observeOuter: true
         observeResult: true
+        # injectResumeNote: false
+        # resumeNoteText: Tessera probe resume note: prior session context is available through the tessera_probe workspace.
+        # replaceLargeResults: false
+        # replaceMinChars: 4000
+        # replacePreviewChars: 480
+        # replaceToolNames: [tessera_probe]   # omitted/null = all tools; [] or blank names = none
+        # execToolEnabled: false
+        # remoteTimeoutMs: 5000               # per remote request (250-60000); worst-case op ~2x
         # remoteUrl: http://127.0.0.1:8797
         # remoteToken: !!js process.env.TESSERA_PROBE_TOKEN || null

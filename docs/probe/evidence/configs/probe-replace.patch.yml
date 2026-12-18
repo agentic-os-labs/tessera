@@ -1,0 +1,18 @@
+# Isolated test-profile overlay: opt the probe row into real post-execute
+# content replacement (P-03). Apply it after the profile layer together with
+# the mock-LLM overlay:
+#   dsh --profile probe --patch docs/probe/evidence/configs/mock-profile.patch.yml `
+#       --patch docs/probe/evidence/configs/probe-replace.patch.yml ...
+# `config` is replaced wholesale, so every field the row needs is restated.
+- id: tessera-dsh-probe
+  name: '@agenticos/tessera-dsh'
+  config:
+    captureArguments: true
+    observeOuter: true
+    observeResult: true
+    replaceLargeResults: true
+    replaceMinChars: 4000
+    replacePreviewChars: 480
+    # Uncomment to restrict replacement to specific tools (omitted = all tools):
+    # replaceToolNames:
+    #   - tessera_probe
