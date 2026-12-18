@@ -1,7 +1,7 @@
 # Tessera Phase 0 report — Gate G0
 
 **Date:** 18 December 2026  
-**Status:** **Gate G0 not yet fully signed off.** Core contracts, the DSH probe, the DSH-to-remote-service hello path, and the remote-transport smoke are complete and verified. A hosted cloud deployment smoke is the only remaining G0 item; the provider is not chosen and no hosted account or credential has been used.
+**Status:** **Gate G0 not yet fully signed off.** Core contracts, the DSH probe, the DSH-to-remote-service hello path, and the remote-transport smoke are complete and verified on DSH 0.3.0-rc.3. The follow-up probe rows P-01…P-07 are implemented and fake-context/unit/typecheck/build verified (lane `probe-followup`); their live walks (W-P01…W-P07) are **owed to the coordinator** and are not claimed live-confirmed here. A hosted cloud deployment smoke (`OPS-01`) remains the only owner-blocked G0 item; the provider is not chosen and no hosted account or credential has been used. The running harness is now 0.3.0-rc.4; the probe stays on the current 0.3.0 line (`engines.dsh: ^0.3.0-rc.3`).
 
 The approved scope is **Tessera build plan v3**: a harness-neutral, cloud-shaped core; DSH as first adapter; a local trimmed edition first; a shared cloud service as the product target.
 
@@ -14,13 +14,19 @@ The approved scope is **Tessera build plan v3**: a harness-neutral, cloud-shaped
 | 0A neutral model, async operations, ports, explicit scopes, fake/in-memory store | **Done** | `packages/core`; 10 tests |
 | Core dependency boundary (no DSH, SQLite, cloud SDK) | **Done** | `node scripts/check-boundary.mjs` passes |
 | Core has no runtime dependencies | **Done** | `packages/core/package.json` |
-| 0B DSH probe shell loads in an isolated profile and bundles core | **Done — live** | `docs/probe/dsh-probe-findings.md`; `plugin/apply`, `coreApiVersion: 1` |
-| DSH hook order, raw vs spill-bounded content, native tool, PTC log path | **Done — live with local mock LLM** | same findings; evidence JSONL |
-| `agent/created` startup source | **Done — live** | same findings |
-| `agent.inject`, non-startup sources, approval/deny, compaction, execution/sandbox runner | **Source-confirmed only / not yet probed** | listed in findings; needs Phase 0 follow-up before adapter implementation depends on them |
+| 0B DSH probe shell loads in an isolated profile and bundles core | **Done — live on 0.3.0-rc.3**; rc.4 baseline recheck by coordinator | `docs/probe/dsh-probe-findings.md`; `plugin/apply`, `coreApiVersion: 1`; full W-P01 (rc.4) owed |
+| DSH hook order, raw vs spill-bounded content, native tool, PTC log path | **Done — live on 0.3.0-rc.3 with local mock LLM**; rc.4 baseline recheck matches (60,000 → 49,932) | same findings; evidence JSONL |
+| `agent/created` startup source | **Done — live on 0.3.0-rc.3**; non-startup sources implemented for P-02 | same findings + final follow-up section |
+| `agent.inject` resume note, duplicate avoidance, failure isolation (P-02) | **Implemented — fake-context/unit verified; live walk W-P02 owed** | `packages/dsh/tests/followup.test.ts`; findings P-02 |
+| `post-execute` content replacement + spill interaction (P-03) | **Implemented — fake-context/unit verified; live walk W-P03 owed** | `packages/dsh/tests/followup.test.ts`; findings P-03 |
+| Execution/sandbox runner (P-04) | **Decided: disabled-by-default; no execution tool registered; privileged opt-in refused** — source-read only, no live execution tool | findings P-04; `plugin/apply.executionTool: disabled` |
+| DSH state directory helper (P-05) | **Implemented — state path under `<DSH_HOME>/state/tessera-dsh-probe`; unit/typecheck verified; live W-P05 owed** | findings P-05; `tests/followup.test.ts` |
+| Tool schema token cost (P-06) | **Implemented — measured locally + actual mock payload bytes; unit/typecheck verified; live W-P06 owed** | findings P-06; `tests/schema-cost.test.ts` |
+| Remote-mode edges: PTC+remote, typed auth/network failure, fail-open (P-07) | **Implemented — fake-context/unit verified; live W-P07 owed** | findings P-07; `tests/followup.test.ts` |
+| Approval/deny pre-execute outcomes, compaction lifecycle, non-startup sources live | **Not yet probed live** | `clear`/`compact` have no emitting path found in installed rc.4 sources; approval/deny remains open for adapter implementation |
 | 0C remote client/service smoke | **Done — loopback** | 9 service + 6 client tests; CLI smoke on 127.0.0.1; `client` implements the full `Tessera` interface |
-| DSH adapter actually calls the remote service in a test profile | **Done — live** | `remote-run-*` evidence: DSH probe → `createRemoteTessera` → HTTP service → remote artifacts match |
-| Hosted cloud deployment smoke | **Not done — blocked on provider selection / credentials** | no provider chosen, nothing deployed, no external cloud account used |
+| DSH adapter actually calls the remote service in a test profile | **Done — live on 0.3.0-rc.3**; rc.4 baseline recheck by coordinator | `remote-run-*` evidence: DSH probe → `createRemoteTessera` → HTTP service → remote artifacts match |
+| Hosted cloud deployment smoke (`OPS-01`) | **Not done — blocked on provider selection / credentials (owner-only)** | no provider chosen, nothing deployed, no external cloud account used |
 
 **Conclusion:** Phase 0 has retired the highest-risk assumptions about DSH replacement, PTC and the local↔remote operation contract. The full G0 gate cannot be declared closed until a hosted environment decision is made. No Phase 1 production persistence work should assume a cloud topology before that decision.
 
@@ -83,6 +89,26 @@ Additional checks:
 - `node scripts/check-boundary.mjs`: OK — no harness, DB-engine, cloud-provider or model-vendor imports in core; no `process.cwd()`, no core runtime dependencies.
 - Service CLI live smoke on `127.0.0.1:8791` (killed after): `/health` 200, authenticated ingest/search/get/stats/checkpoint, missing auth 401, wrong token 403, analyze with no runner 503, then process stopped.
 
+### 4.1 Follow-up lane (P-01…P-07) scoped verification — 2026-12-18
+
+Run in the `probe-followup` worktree on branch `lane/probe-followup`; no root
+full gate, no live DSH/service/mock runs, no core/service/client source edits
+(`packages/core` and `packages/client` were built only so the dsh test/build
+could resolve their `lib/`):
+
+| Command | Exit | Result |
+|---|---:|---|
+| `pnpm --filter @agenticos/tessera-core build` | 0 | prerequisite generated `lib/` (no source change) |
+| `pnpm --filter @agenticos/tessera-client build` | 0 | prerequisite generated `lib/` (no source change) |
+| `pnpm --filter @agenticos/tessera-dsh typecheck` | 0 | clean |
+| `pnpm --filter @agenticos/tessera-dsh test` | 0 | `Test Files 3 passed (3)`, `Tests 42 passed (42)` (17 existing + 21 follow-up + 4 schema-cost); 21 new fake-context cases failed on the parent and one new module was absent on the parent before the change |
+| `pnpm --filter @agenticos/tessera-dsh build` | 0 | `Built packages\dsh\lib\index.js (105448 bytes)`; core + client bundled; exports include `name`, `inject`, `apply`, `resolveProbeConfig`, `EXECUTION_DECISION`, `EXECUTION_REASON`, `STATE_OWNER` |
+| engines check (read-only, installed `semver` with DSH's `includePrerelease: true` rule) | 0 | `^0.3.0-rc.3`: rc.2 false, rc.3 true, rc.4 true, 0.3.0 true, 0.3.9 true, 0.4.0 false, 0.2.9 false, 0.1.7-rc.2 false |
+
+The follow-up rows are **built and fake-context verified**, not live-verified;
+see `docs/probe/dsh-probe-findings.md` §"Probe-followup lane". The coordinator
+owns the merge, the full gate on merged `main`, and the live walks W-P01…W-P07.
+
 ---
 
 ## 5. DSH live findings — the important ones
@@ -106,15 +132,19 @@ Environment: DSH **0.3.0-rc.3**, isolated `DSH_HOME` under `%TEMP%`, profile cre
 - `tools/ptc-dispatch-log` sees raw 60,000; **after** Tessera's listener returns, DSH's spill bounds the durable log copy to 49,932 with a spill path.
 - Outer `run_code` result: raw ~63k → final 49,912 with spill notice; model received 49,912.
 - Consequence: never replace `value`; hook `tools/ptc-dispatch-log` for durable log capture; use `tools/result` / session log to observe post-spill final output. The program's structured value is not broken by content/log replacement.
+- **Follow-up (P-03, implemented; W-P03 owed):** the probe now has a config-gated replacement mode (default off). Its default `tools/post-execute` listener ingests the complete text result through the selected core, verifies read-back, and returns a bounded `[Tessera artifact]` pointer as `content` (never `value`); any failure returns the original decision unchanged. Because spill bounds after `next()` and the pointer is small, the pointer survives unchanged. Fake-context tests cover success, fail-open, PTC value, non-text/error/small preservation, idempotence, and both spill orders.
 
 ### 5.3 `agent/created` and `Agent.inject`
 
 - `agent/created` fires live at startup (`source: 'startup'`). Its contract is serial and awaited; a throwing listener fails creation, so a real resume listener must catch everything.
-- `Agent.inject(UserMessage)` exists and queues context for the next pre-step without waking an idle agent (`dsh-agent/src/runtime-types.ts`, `dsh-agent-loop/src/agent.ts`). Live injection, non-startup sources, duplicate avoidance and compaction remain unprobed.
+- `Agent.inject(UserMessage)` exists and queues context for the next pre-step without waking an idle agent (`dsh-agent/src/runtime-types.ts`, `dsh-agent-loop/src/agent.ts`). DSH 0.3.0-rc.4's `SessionStartSource` is `startup | resume | clear | compact`; installed creation paths emit `startup` (create) and `resume` (`--session-id`), and no emitting path for `clear`/`compact` was found in the installed packages.
+- **Follow-up (P-02, implemented; W-P02 owed):** config-gated (default off) `Agent.inject` on `agent/created`: a bounded (≤4000 chars), frozen user-role notice `{ id, role: 'user', content: [{type:'text',text}], source: { kind: 'tessera-probe', form: 'notice', summary } }`; idempotent per agent id within a process; missing injector/id and injector throws are recorded and never fail creation. Outcome (`injected`, `injectAttempted`, `injectFailure`, `injectDuplicate`, `injectNoteChars`, `injectNoteSource`) is recorded on `agent/created` and surfaced by the report. Live startup + resume recipe is in findings P-02; `clear`/`compact` live proof is not obtainable from the headless profile.
 
 ### 5.4 Sandbox
 
-DSH exposes `ctx.sandbox.confine`, `ctx.sandboxPolicy`, `ctx.subprocess`, and the confined Node PTC runtime. It is same-world file-access confinement, file effects only; Windows ACL enforcement reports partial. The supported path for Tessera's own `ctx_execute` runner remains a Phase 0 follow-up before any execution tool is enabled.
+DSH exposes `ctx.sandbox.confine`, `ctx.sandboxPolicy`, `ctx.subprocess`, and the confined Node PTC runtime. It is same-world file-access confinement, file effects only; Windows ACL enforcement reports partial. `ctx.sandbox.confine` must fail closed (`SANDBOX_UNAVAILABLE`) and silent unconfined passthrough is forbidden; `ctx.sandboxPolicy.resolve()` owns the per-session policy.
+
+**Follow-up decision (P-04):** the probe registers **no execution tool**. `execToolEnabled` defaults `false`, and `true` is refused at plugin activation before any tool or listener registers (`plugin/apply.executionTool: "disabled"`, `executionDecision: "disabled-by-default"`). A future Tessera `ctx_execute` must resolve the session policy, run only `ctx.sandbox.confine`-wrapped argv through `ctx.subprocess` (or reuse the confined PTC runtime), handle partial enforcement and denial classification, and never bypass the sandbox; those points remain unproved (see findings P-04).
 
 ### 5.5 Product consequence
 
@@ -139,15 +169,21 @@ This is the G0 remote hello-path in a test profile. The service was the Phase 0 
 
 ## 6. What is still open before G0 sign-off
 
-1. **Hosted cloud environment** — provider not selected; no credentials used; no deploy performed. G0's "minimal test service in the chosen hosted environment" cannot be claimed. This needs an owner decision about the provider and a test account/credential, or explicit acceptance that the loopback service satisfies Phase 0's transport goal and hosted deployment moves to the cloud phase.
-2. **`agent.inject` live behavior** — a follow-up probe should verify injection on `startup`/`resume`/`clear`/`compact`, source/kind shape, no duplicate notes, failure isolation.
-3. **Execution/sandbox runner** — prove the supported way for Tessera `ctx_execute` to run through DSH confinement (or decide it is disabled-by-default privileged).
-4. **DSH data-directory helper** — identify for plugin-owned state. Current probe uses `$TESSERA_PROBE_DIR`/temp only.
-5. **Tool schema token cost** — probe tools were offered (25 tools in native run) but schema token cost was not measured against baseline.
-6. **Replacement behavior** — actual `post-execute` content replacement by Tessera (not just observation), plus spill interaction after replacement.
-7. **Remote-mode edge cases** — PTC + remote combined and live auth/network failure were not live-run (unit/source-tested only).
+**Owner-blocked (no agent-side substitute):**
 
-None of these invalidates the core contracts. They are the remaining Phase 0 evidence items and should be closed before Phase 2 adapter work depends on them.
+1. **Hosted cloud environment (`OPS-01`)** — provider not selected; no credentials used; no deploy performed. G0's "minimal test service in the chosen hosted environment" cannot be claimed. This needs an owner decision about the provider and a test account/credential, or explicit acceptance that the loopback service satisfies Phase 0's transport goal and hosted deployment moves to the cloud phase.
+
+**Implemented by the follow-up lane (fake-context/unit/typecheck/build verified); live walks W-P01…W-P07 owed to the coordinator:**
+
+2. **DSH 0.3.0-rc.4 re-verification + engines line (P-01)** — `engines.dsh` kept at `^0.3.0-rc.3` (current 0.3.0 line only; accepted by rc.4; rejects 0.1/0.2/0.4); coordinator rc.4 baseline recheck passed; full W-P01 rerun + `WALK-P01.md` owed.
+3. **`agent.inject` + `agent/created` sources (P-02)** — config-gated, bounded, exception-safe, idempotent-per-agent-id note injection implemented (default off); source union handled; `startup`/`resume` live recipe provided; `clear`/`compact` have no emitting path in installed rc.4 sources (fake-context covered only); W-P02 owed.
+4. **Execution/sandbox runner (P-04)** — decision recorded: disabled by default, no execution tool registered, privileged opt-in refused; confined-runner path explicitly unproved; W-P04 positive/negative check owed.
+5. **DSH data-directory helper (P-05)** — default observation state path now resolves under `<DSH_HOME>/state/tessera-dsh-probe` (mirrors `@deepseek-ai/dsh-home-paths`), with `observationDir`/`TESSERA_PROBE_DIR` overrides kept; W-P05 owed.
+6. **Tool schema token cost (P-06)** — local schema measurement at apply/report + exact mock-request schema bytes in `scripts/mock-llm-server.mjs`; baseline comparison method documented; W-P06 owed.
+7. **Replacement behavior (P-03)** — real `post-execute` content replacement implemented behind `replaceLargeResults` (default off): complete text ingest → read-back verify → bounded pointer; fail-open; never `value`; PTC value safe; spill cooperation reasoned + fake-context simulated; W-P03 live walk owed.
+8. **Remote-mode edge cases (P-07)** — PTC nested calls use the same remote bridge (`nested` recorded); live auth/network failures map to typed `TesseraError` fields recorded in observations, host hooks intact, replacement fail-open; wrong-token/unreachable/PTC-remote recipes provided; W-P07 owed.
+
+None of these invalidates the core contracts. P-01…P-07 close the Phase 0 evidence gaps in code and tests; they are not live-verified until the coordinator's walks, and hosted deployment remains owner-only.
 
 ---
 

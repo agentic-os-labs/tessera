@@ -1,14 +1,16 @@
 /**
- * Minimal structural types for the DSH 0.3.0-rc.3 extension points this probe
- * uses. They are intentionally local: the bundle is built without importing any
- * @deepseek-ai/* package, and plain JSON schemas are accepted by
- * ctx.tools.register (defineTool is optional).
+ * Minimal structural types for the DSH 0.3.0 extension points this probe uses,
+ * verified against the installed 0.3.0-rc.4 sources. They are intentionally
+ * local: the bundle is built without importing any @deepseek-ai/* package, and
+ * plain JSON schemas are accepted by ctx.tools.register (defineTool is
+ * optional).
  *
  * Shapes mirror the installed sources:
  * - dsh-tools/src/contracts.ts (ToolDefinition, ToolExecution, results, decisions)
  * - dsh-tools/src/events.ts (tools/pre-execute, tools/post-execute, tools/result)
  * - dsh-tool-registry-ptc/src/runtime-types.ts (tools/ptc-dispatch-log)
- * - dsh-agent/src/runtime-types.ts (agent/created)
+ * - dsh-agent/src/runtime-types.ts (agent/created, Agent.inject)
+ * - dsh-llm/src/message.ts (UserMessage shape used by Agent.inject)
  */
 
 export type Disposer = () => void;
@@ -22,6 +24,8 @@ export interface ContentBlockLike {
 export interface AgentLike {
   id?: string;
   session?: { header?: { id?: string } };
+  /** `Agent.inject(message: UserMessage): void` — queues model-facing context for the next pre-step. */
+  inject?(message: unknown): unknown;
 }
 
 export interface ToolExecutionLike {

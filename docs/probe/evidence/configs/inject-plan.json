@@ -1,0 +1,20 @@
+[
+  {
+    "tool": "tessera_probe_report",
+    "args": {
+      "limit": 40
+    }
+  },
+  {
+    "text": "Inject probe run one complete."
+  },
+  {
+    "tool": "tessera_probe_report",
+    "args": {
+      "limit": 40
+    }
+  },
+  {
+    "text": "Inject probe resume complete."
+  }
+]

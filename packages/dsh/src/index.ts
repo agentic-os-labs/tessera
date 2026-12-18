@@ -1,24 +1,32 @@
 /**
  * Tessera DSH probe plugin.
  *
- * Host-only bundle entry for DeepSeek Harness 0.3.0-rc.3. It registers two
- * native tools (tessera_probe, tessera_probe_report) and observe-only,
- * exception-safe listeners for:
+ * Host-only bundle entry for the DeepSeek Harness 0.3.0 line (verified against
+ * 0.3.0-rc.4). It registers two native tools (tessera_probe,
+ * tessera_probe_report) and exception-safe listeners for:
  *   - tools/pre-execute      (record request + decision; always passes next() through)
- *   - tools/post-execute     (record content shape + DSH spill notice; returns next() decision unchanged)
+ *   - tools/post-execute     (record content shape + DSH spill notice; when
+ *                             replaceLargeResults is on, ingest the complete
+ *                             successful text result and return a bounded
+ *                             pointer/preview after ingest succeeds; fail open)
  *   - tools/ptc-dispatch-log (record durable PTC log copy shape; returns next() content unchanged)
  *   - tools/result           (record the authoritative final result)
- *   - agent/created          (record source and ids; never throws; never injects)
+ *   - agent/created          (record source and ids; optionally inject a bounded
+ *                             resume note through Agent.inject; never throws)
  *
- * The probe never rewrites content and never injects messages. Every
- * observation write is best-effort; failure to record can never fail a tool
- * call or agent creation.
+ * Defaults are observe-only: replacement and resume-note injection are
+ * config-gated and default off. Every observation write is best-effort; failure
+ * to record can never fail a tool call or agent creation. No execution tool is
+ * registered (disabled-by-default decision; see EXECUTION_REASON).
  */
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { errorText, inspectContent, previewJson, truncateText, type ContentStats } from './content.js';
 import { createCoreBridge } from './core-bridge.js';
 import { ProbeObserver } from './observe.js';
+import { createResultReplacer } from './replace.js';
+import { boundResumeNoteText, buildResumeUserMessage, RESUME_NOTE_SOURCE_KIND } from './resume-note.js';
+import { measureToolSchemaCosts, SCHEMA_COST_METHOD } from './schema-cost.js';
 import { buildProbeTool, buildReportTool } from './tools.js';
 import type {
   AgentCreatedPayloadLike,
@@ -39,8 +47,27 @@ export const inject = ['tools'];
 /** Version of this probe bundle. */
 export const PROBE_VERSION = '0.0.1';
 
+/**
+ * P-04 decision: no execution tool is registered by this probe.
+ * DSH's `ctx.sandbox.confine` wraps exact argv under a per-call policy resolved
+ * through `ctx.sandboxPolicy`, and `ctx.sandbox` fails closed; wiring that path
+ * for a probe-owned `ctx_execute` (and proving it under the Windows ACL runner)
+ * is not achievable without a live run, and running commands unconfined would
+ * bypass the session sandbox. The probe therefore stays disabled by default and
+ * refuses an explicit privileged opt-in until a confined runner path is proven.
+ */
+export const EXECUTION_DECISION = 'disabled-by-default' as const;
+export const EXECUTION_REASON = 'no confined execution path is proven for a probe tool; no execution tool is registered and privileged execution is refused — a future ctx_execute must resolve the DSH session sandbox policy and run through ctx.sandbox.confine (or the confined PTC runtime) without any unconfined bypass';
+
+/** Owner name used under the DSH home state category (`state/tessera-dsh-probe`). */
+export const STATE_OWNER = 'tessera-dsh-probe';
+/** Mirror of DSH's `dshPath({ category: 'state' }, '<owner>')` default root logic. */
+export type ObservationDirSource = 'config' | 'env' | 'dsh-state';
+
+const MAX_TRACKED_AGENTS = 10_000;
+
 export interface ProbeConfig {
-  /** Directory for the JSONL observation file. Defaults to $TESSERA_PROBE_DIR, then <tmpdir>/tessera-dsh-probe. */
+  /** Directory for the JSONL observation file. Defaults to $TESSERA_PROBE_DIR, then <DSH_HOME>/state/tessera-dsh-probe, then ~/.dsh/state/tessera-dsh-probe. */
   observationDir?: string | null;
   /** JSONL file name inside observationDir (plain file name only). Default observations.jsonl. */
   fileName?: string | null;
@@ -58,16 +85,38 @@ export interface ProbeConfig {
   remoteUrl?: string | null;
   /** Optional bearer token for the remote service. Default $TESSERA_PROBE_TOKEN. Never recorded. */
   remoteToken?: string | null;
+  /** Inject a bounded resume note through Agent.inject on agent/created. Default false. */
+  injectResumeNote?: boolean | null;
+  /** Resume note text; bounded to 4000 chars. Defaults to a built-in note when blank. */
+  resumeNoteText?: string | null;
+  /** Replace oversized successful text results with a bounded pointer after ingesting them. Default false. */
+  replaceLargeResults?: boolean | null;
+  /** Minimum total text characters for replacement. Default 4000 (500-1000000). */
+  replaceMinChars?: number | null;
+  /** Preview length in the returned pointer. Default 480 (80-4000). */
+  replacePreviewChars?: number | null;
+  /** Tool names eligible for replacement; omitted/null/empty means every tool. */
+  replaceToolNames?: string[] | null;
+  /** P-04: request a privileged execution tool. Default false; true is refused (no unconfined execution). */
+  execToolEnabled?: boolean | null;
 }
 
 export interface ResolvedProbeConfig {
   observationDir: string;
+  observationDirSource: ObservationDirSource;
   fileName: string;
   captureArguments: boolean;
   observeOuter: boolean;
   observeResult: boolean;
   maxPreviewChars: number;
   maxRecords: number;
+  injectResumeNote: boolean;
+  resumeNoteText: string;
+  replaceLargeResults: boolean;
+  replaceMinChars: number;
+  replacePreviewChars: number;
+  replaceToolNames: string[] | null;
+  execToolEnabled: boolean;
   /** Remote service target when both URL and token are present; null keeps the default local core. */
   remote: { url: string; token: string } | null;
   /** Non-empty when only one half of the remote configuration was supplied and local mode was kept. */
@@ -83,6 +132,37 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
+function expandHomePath(path: string): string {
+  if (path === '~') return homedir();
+  if (path.startsWith('~/') || path.startsWith('~\\')) return join(homedir(), path.slice(2));
+  return path;
+}
+
+/**
+ * Mirror the documented `@deepseek-ai/dsh-home-paths` resolution: `$DSH_HOME`
+ * (empty/whitespace treated as unset, `~` expanded), else `~/.dsh`. The bundle
+ * adds no `@deepseek-ai/*` runtime dependency, so the same rule is applied here.
+ */
+function resolveDshHomePath(env: Record<string, string | undefined>): string {
+  const raw = typeof env.DSH_HOME === 'string' ? env.DSH_HOME.trim() : '';
+  return resolve(expandHomePath(raw.length > 0 ? raw : join(homedir(), '.dsh')));
+}
+
+/** DSH state category path for plugin-owned state (`dshPath({ category: 'state' }, STATE_OWNER)`). */
+function defaultObservationDir(env: Record<string, string | undefined>): string {
+  return join(resolveDshHomePath(env), 'state', STATE_OWNER);
+}
+
+function parseToolNames(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const names = value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  const unique = [...new Set(names)].slice(0, 64);
+  return unique.length > 0 ? unique : null;
+}
+
 /** Resolve effective config from the row config and environment. */
 export function resolveProbeConfig(
   raw: unknown,
@@ -91,7 +171,18 @@ export function resolveProbeConfig(
   const input = isRecord(raw) ? raw : {};
   const configuredDir = typeof input.observationDir === 'string' ? input.observationDir.trim() : '';
   const envDir = typeof env.TESSERA_PROBE_DIR === 'string' ? env.TESSERA_PROBE_DIR.trim() : '';
-  const observationDir = resolve(configuredDir.length > 0 ? configuredDir : envDir.length > 0 ? envDir : join(tmpdir(), 'tessera-dsh-probe'));
+  let observationDir: string;
+  let observationDirSource: ObservationDirSource;
+  if (configuredDir.length > 0) {
+    observationDir = resolve(configuredDir);
+    observationDirSource = 'config';
+  } else if (envDir.length > 0) {
+    observationDir = resolve(envDir);
+    observationDirSource = 'env';
+  } else {
+    observationDir = defaultObservationDir(env);
+    observationDirSource = 'dsh-state';
+  }
   const candidateName = typeof input.fileName === 'string' ? input.fileName.trim() : '';
   const fileName = /^[A-Za-z0-9._-]+$/.test(candidateName) && candidateName !== '.' && candidateName !== '..'
     ? candidateName
@@ -113,12 +204,20 @@ export function resolveProbeConfig(
   }
   return {
     observationDir,
+    observationDirSource,
     fileName,
     captureArguments: input.captureArguments !== false,
     observeOuter: input.observeOuter !== false,
     observeResult: input.observeResult !== false,
     maxPreviewChars: clampInt(input.maxPreviewChars, 40, 2000, 160),
     maxRecords: clampInt(input.maxRecords, 100, 100_000, 5000),
+    injectResumeNote: input.injectResumeNote === true,
+    resumeNoteText: boundResumeNoteText(input.resumeNoteText),
+    replaceLargeResults: input.replaceLargeResults === true,
+    replaceMinChars: clampInt(input.replaceMinChars, 500, 1_000_000, 4000),
+    replacePreviewChars: clampInt(input.replacePreviewChars, 80, 4000, 480),
+    replaceToolNames: parseToolNames(input.replaceToolNames),
+    execToolEnabled: input.execToolEnabled === true,
     remote,
     remoteWarning,
   };
@@ -253,6 +352,77 @@ function postDecisionFields(decision: unknown, result: unknown, maxPreviewChars:
   };
 }
 
+type AgentInjectionOutcome = {
+  injected: boolean;
+  injectAttempted: boolean;
+  injectFailure: string;
+  injectDuplicate: boolean;
+};
+
+/**
+ * Attempt a bounded resume-note injection for one created agent. Never throws:
+ * every failure is reported in the returned outcome and the caller records it.
+ */
+function injectResumeNoteFor(
+  payload: unknown,
+  config: ResolvedProbeConfig,
+  injectedAgents: Set<string>,
+): AgentInjectionOutcome {
+  if (!config.injectResumeNote) {
+    return { injected: false, injectAttempted: false, injectFailure: 'disabled', injectDuplicate: false };
+  }
+  const agentId = safeRead(() => asString((payload as { agent?: AgentLike } | undefined)?.agent?.id), '');
+  if (agentId.length === 0) {
+    return { injected: false, injectAttempted: false, injectFailure: 'missing-agent-id', injectDuplicate: false };
+  }
+  if (injectedAgents.has(agentId)) {
+    return { injected: false, injectAttempted: false, injectFailure: 'already-injected', injectDuplicate: true };
+  }
+  let injectFn: ((message: unknown) => unknown) | undefined;
+  try {
+    const agent = (payload as { agent?: AgentLike } | undefined)?.agent;
+    if (agent !== null && agent !== undefined && typeof agent === 'object' && typeof agent.inject === 'function') {
+      injectFn = agent.inject.bind(agent);
+    }
+  } catch {
+    injectFn = undefined;
+  }
+  if (injectFn === undefined) {
+    return { injected: false, injectAttempted: false, injectFailure: 'agent-inject-unavailable', injectDuplicate: false };
+  }
+  try {
+    const message = buildResumeUserMessage(config.resumeNoteText);
+    let returned: unknown;
+    let attempted = false;
+    try {
+      attempted = true;
+      returned = injectFn(message);
+    } catch (error) {
+      return { injected: false, injectAttempted: attempted, injectFailure: `inject-error: ${errorText(error)}`, injectDuplicate: false };
+    }
+    // Agent.inject is synchronous in DSH 0.3.0-rc.4; if a host wrapper returns a
+    // promise, contain its rejection so agent creation is never disturbed.
+    try {
+      if (returned !== null && (typeof returned === 'object' || typeof returned === 'function')) {
+        const then = (returned as { then?: unknown }).then;
+        if (typeof then === 'function') {
+          Promise.resolve(returned as PromiseLike<unknown>).catch(() => undefined);
+        }
+      }
+    } catch {
+      // Thenable inspection is best-effort isolation only.
+    }
+    injectedAgents.add(agentId);
+    if (injectedAgents.size > MAX_TRACKED_AGENTS) {
+      const oldest = injectedAgents.values().next().value;
+      if (oldest !== undefined) injectedAgents.delete(oldest);
+    }
+    return { injected: true, injectAttempted: true, injectFailure: '', injectDuplicate: false };
+  } catch (error) {
+    return { injected: false, injectAttempted: false, injectFailure: `inject-error: ${errorText(error)}`, injectDuplicate: false };
+  }
+}
+
 /**
  * Cordis plugin entry.
  * @param ctx - plugin context exposing tools and event registration.
@@ -260,6 +430,11 @@ function postDecisionFields(decision: unknown, result: unknown, maxPreviewChars:
  */
 export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
   const config = resolveProbeConfig(rawConfig);
+  if (config.execToolEnabled) {
+    // P-04: fail closed on the privileged opt-in instead of registering an
+    // execution tool that would run outside the resolved DSH sandbox.
+    throw new Error(`tessera-dsh-probe: execToolEnabled is refused — ${EXECUTION_REASON}`);
+  }
   const observer = new ProbeObserver({
     observationDir: config.observationDir,
     fileName: config.fileName,
@@ -278,18 +453,49 @@ export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
     }
   };
 
+  const probeTool = buildProbeTool({ observer, core, maxPreviewChars: config.maxPreviewChars });
+  // Build the report schema first, then measure both registered tools: the
+  // report tool's own schema includes the added report fields.
+  let schemaCosts = measureToolSchemaCosts([probeTool]);
+  const reportTool = buildReportTool({
+    observer,
+    core,
+    maxPreviewChars: config.maxPreviewChars,
+    get schemaCosts() {
+      return schemaCosts;
+    },
+    execution: { tool: 'disabled', reason: EXECUTION_REASON },
+  });
+  schemaCosts = measureToolSchemaCosts([probeTool, reportTool]);
+
   record('plugin/apply', () => ({
     plugin: '@agenticos/tessera-dsh',
     pluginVersion: PROBE_VERSION,
     node: process.version,
     observationDir: config.observationDir,
+    observationDirSource: config.observationDirSource,
     observationFile: observer.observationFile,
     captureArguments: config.captureArguments,
     observeOuter: config.observeOuter,
     observeResult: config.observeResult,
     maxPreviewChars: config.maxPreviewChars,
     maxRecords: config.maxRecords,
-    injectOnCreate: false,
+    injectOnCreate: config.injectResumeNote,
+    injectResumeNote: config.injectResumeNote,
+    resumeNoteChars: config.resumeNoteText.length,
+    replaceLargeResults: config.replaceLargeResults,
+    replaceMinChars: config.replaceMinChars,
+    replacePreviewChars: config.replacePreviewChars,
+    replaceToolNames: config.replaceToolNames,
+    execToolEnabled: false,
+    executionTool: 'disabled',
+    executionDecision: EXECUTION_DECISION,
+    executionReason: EXECUTION_REASON,
+    toolSchemaCosts: schemaCosts.tools,
+    toolSchemaTotalChars: schemaCosts.totalChars,
+    toolSchemaTotalBytes: schemaCosts.totalBytes,
+    toolSchemaEstimatedTokens: schemaCosts.totalEstimatedTokens,
+    toolSchemaEstimateMethod: SCHEMA_COST_METHOD,
     coreMode: core.mode,
     remoteUrl: core.remoteUrl,
     remoteWarning: config.remoteWarning,
@@ -299,8 +505,18 @@ export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
 
   // Tool registration is a real contribution: let a duplicate-name or schema
   // failure fail plugin activation visibly instead of hiding a broken probe.
-  ctx.tools.register(buildProbeTool({ observer, core, maxPreviewChars: config.maxPreviewChars }));
-  ctx.tools.register(buildReportTool({ observer, core, maxPreviewChars: config.maxPreviewChars }));
+  ctx.tools.register(probeTool);
+  ctx.tools.register(reportTool);
+
+  const replaceDecision = createResultReplacer(
+    { core, record },
+    {
+      enabled: config.replaceLargeResults,
+      minChars: config.replaceMinChars,
+      previewChars: config.replacePreviewChars,
+      toolNames: config.replaceToolNames,
+    },
+  );
 
   // ---- tools/pre-execute: observe, never change the decision ----------------
   ctx.on('tools/pre-execute', async (exec: ToolExecutionLike, next: () => Promise<PreToolDecisionLike>) => {
@@ -349,7 +565,10 @@ export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
     return decision;
   });
 
-  // ---- tools/post-execute: observe content shape and spill, never change it -
+  // ---- tools/post-execute: observe content shape and spill; optionally replace
+  // With replacement enabled the default (inner) listener returns the bounded
+  // pointer; the prepended observer sees that decision and any enclosing spill
+  // policy receives the small pointer and leaves it unchanged.
   const makePostListener = (stage: 'default' | 'prepended') => async (
     exec: ToolExecutionLike,
     result: ToolExecutionResultLike,
@@ -379,6 +598,14 @@ export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
       }));
       throw error;
     }
+    let finalDecision = decision;
+    if (stage === 'default') {
+      try {
+        finalDecision = await replaceDecision(exec, result, decision);
+      } catch {
+        finalDecision = decision;
+      }
+    }
     record('tools/post-execute', () => ({
       phase: 'decision',
       stage,
@@ -386,9 +613,9 @@ export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
       callId,
       agentId: agentIdOf(exec),
       isError: result?.isError === true,
-      ...postDecisionFields(decision, result, config.maxPreviewChars),
+      ...postDecisionFields(finalDecision, result, config.maxPreviewChars),
     }));
-    return decision;
+    return finalDecision;
   };
   ctx.on('tools/post-execute', makePostListener('default'));
   if (config.observeOuter) {
@@ -466,14 +693,30 @@ export function apply(ctx: ProbeContext, rawConfig?: unknown): void {
     });
   }
 
-  // ---- agent/created: record only; never throw, never inject ---------------
+  // ---- agent/created: record source/ids; optionally inject; never throw -----
+  const injectedAgents = new Set<string>();
   ctx.on('agent/created', (payload: AgentCreatedPayloadLike) => {
-    record('agent/created', () => ({
-      agentId: safeRead(() => asString(payload?.agent?.id), ''),
-      source: safeRead(() => asString(payload?.source), ''),
-      sessionId: safeRead(() => asString(payload?.agent?.session?.header?.id), ''),
-      injectOnCreate: false,
-    }));
+    try {
+      const agentId = safeRead(() => asString(payload?.agent?.id), '');
+      const source = safeRead(() => asString(payload?.source), '');
+      const sessionId = safeRead(() => asString(payload?.agent?.session?.header?.id), '');
+      const outcome = injectResumeNoteFor(payload, config, injectedAgents);
+      record('agent/created', () => ({
+        agentId,
+        source,
+        sessionId,
+        injectOnCreate: config.injectResumeNote,
+        injectAttempted: outcome.injectAttempted,
+        injected: outcome.injected,
+        injectFailure: outcome.injectFailure,
+        injectDuplicate: outcome.injectDuplicate,
+        injectNoteChars: config.resumeNoteText.length,
+        injectNoteSource: RESUME_NOTE_SOURCE_KIND,
+      }));
+    } catch {
+      // agent/created is serial and awaited: a listener failure would fail agent
+      // creation. The probe never lets an observation or injection failure escape.
+    }
     return undefined;
   });
 }

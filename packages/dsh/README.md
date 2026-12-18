@@ -5,7 +5,14 @@ It is a **host-only** DSH bundle that proves the core dependency, tool
 registration, and tool/agent hook behavior without touching the regular
 desktop profile.
 
-Target harness: DSH `0.3.0-rc.3` (`engines.dsh: ^0.3.0-rc.3`).
+Target harness line: **DSH 0.3.0** (current runtime verified against
+`0.3.0-rc.4`; `engines.dsh: ^0.3.0-rc.3`). The range accepts `0.3.0-rc.3`,
+`0.3.0-rc.4`, `0.3.0`, and `0.3.x`; it rejects `0.1.x`/`0.2.x` and `0.4.0`.
+DSH's own compatibility evaluator
+(`dsh-app-boot/src/plugin-compatibility.ts`) evaluates `engines.dsh` with
+`semver.satisfies(runtimeVersion, range, { includePrerelease: true })`; the
+narrow range was verified against that rule and by `dsh plugin add` on
+0.3.0-rc.4. There is no back-support to the 0.1/0.2 lines.
 
 This is a disposable Phase 0 probe fixture. It intentionally ships no
 locale, icon, or detail-document resources (the host-plugin display metadata
@@ -26,32 +33,40 @@ profile through the DSH CLI (`dsh plugin ... add`) or a local directory link.
   - **remote (optional):** `createRemoteTessera()` from
     `@agenticos/tessera-client`, calling the versioned HTTP service at
     `remoteUrl` with `remoteToken`.
-- Registers two native tools:
+- Registers two native tools (and never an execution tool):
   - `tessera_probe` — runs a real `ingest` + `search` through the selected
     implementation (local core or remote service), returns `coreMode`
     (`local`/`remote`), `remoteUrl`, artifact id / searchable flag / hit
     count, and can append `padChars` of filler to its rendered output to
     exercise DSH result retention. `fail: true` throws an intentional error.
   - `tessera_probe_report` — returns counts by hook, recent observation
-    events, and every observed content list where a DSH spill notice was
-    detected.
-- Registers observe-only, exception-safe listeners:
+    events, spill observations, resume-note injection outcomes, result
+    replacement outcomes, the execution decision, and probe tool schema cost
+    estimates.
+- Registers exception-safe listeners:
   - `tools/pre-execute` — records request and decision; always returns
     `next()` unchanged (the probe never adds a denial or approval).
   - `tools/post-execute` — records tool name, `isError`, content block
-    types/lengths, and spill-notice flags; returns the `next()` decision
-    unchanged. Registered both normally and with `{ prepend: true }` so the
-    observed waterfall order is visible.
+    types/lengths, and spill-notice flags. Observe-only by default. When
+    `replaceLargeResults` is enabled, the **default** listener ingests a
+    successful text-only result through the selected core and, only after
+    ingest + read-back verification succeeds, returns a bounded
+    pointer/preview as `content`; any failure returns the original decision
+    unchanged (fail-open). `value` is never replaced. Registered both normally
+    and with `{ prepend: true }` (the prepended observer is observe-only).
   - `tools/ptc-dispatch-log` — records the `run_code` sub-dispatch log copy
     shape; returns `next()` content unchanged. Also registered normally and
     prepended.
   - `tools/result` — records the authoritative final result (the reliable
     place to see the spill-bounded model-facing content).
-  - `agent/created` — records agent id, source, and session id; never throws
-    and never injects.
-- Never rewrites content, never blocks, and never injects messages.
-  `injectOnCreate` is not implemented (always false); there is no content
-  replacement path in the probe.
+  - `agent/created` — records agent id, source (`startup`/`resume`/`clear`/
+    `compact`), and session id; never throws. When `injectResumeNote` is
+    enabled, it also queues one bounded user-role notice through
+    `Agent.inject`, idempotent per agent id; a failure is recorded and never
+    fails agent creation.
+- Defaults stay observe-only: replacement and resume-note injection are
+  config-gated and default `false`. The probe never blocks a tool call and
+  never registers an execution tool (P-04 decision, below).
 - Persists observations to a JSONL file. Recording is best-effort: an
   unwritable directory never fails a tool call or agent creation; records
   stay in memory and `tessera_probe_report` still reads them.
@@ -94,7 +109,6 @@ links the local package and adds `@agenticos/tessera-dsh` to
 ```powershell
 $root = Join-Path $env:TEMP 'tessera-dsh-probe'
 $env:DSH_HOME = Join-Path $root 'dsh-home'
-$env:TESSERA_PROBE_DIR = Join-Path $root 'probe-data'
 New-Item -ItemType Directory -Force -Path $env:DSH_HOME | Out-Null
 
 # Create a throwaway profile from the shipped headless template.
@@ -104,7 +118,7 @@ dsh --profile probe --from-default-profile headless --dump-config > $null
 dsh plugin --profile probe add (Resolve-Path .\packages\dsh).Path
 
 # Verify composition.
-dsh --profile probe --dump-config | Select-String -Pattern 'tessera-dsh-probe' -Context 0,5
+dsh --profile probe --dump-config | Select-String -Pattern 'tessera-dsh-probe' -Context 0,8
 ```
 
 The row comes from this package's `cordis.patch.yml`:
@@ -151,6 +165,12 @@ For the PTC (`run_code`) path, use a second mock on port `17992` with
 `tool-registry-native`, enables `tool-registry-ptc`; the headless template
 disables PTC by default).
 
+The mock log records the offered tool names, the model-visible tool result
+size, and — for P-06 — the exact serialized schema size of every offered tool
+(`toolSchemaTotalChars`, `toolSchemaTotalBytes`,
+`toolSchemaTotalEstimatedTokens`, `probeToolSchemas`). Token figures are the
+documented `ceil(UTF-8 bytes / 4)` estimate; chars and bytes are exact.
+
 ## Remote mode (Tessera service hello path)
 
 Local core mode is the default and is unchanged when neither remote setting
@@ -176,6 +196,13 @@ is the DSH agent/session id, `principalId` is `dsh_probe`, and `source` is
 `artifactId` can be verified directly with the service's `search`/`get`
 operations.
 
+Remote failures are typed: `createRemoteTessera` reconstructs service error
+envelopes (`FORBIDDEN`, `UNAVAILABLE`, ...) and maps network/timeout failures
+to `TesseraError('UNAVAILABLE', retryable: true)`. The probe records
+`errorName`, `errorCode`, and `retryable` on the `tool/execute` exit
+observation and rethrows the typed error as a normal DSH tool failure. Hook
+listeners keep working and replacement fails open (original result kept).
+
 Reproduction (isolated profile; uses the test-only token in the findings):
 
 ```powershell
@@ -197,16 +224,15 @@ dsh --profile probe --patch $patch --json "Call tessera_probe and tessera_probe_
 ```
 
 The live remote run and direct service verification are recorded in
-`docs/probe/dsh-probe-findings.md` and
-`docs/probe/evidence/remote-run-*`.
+`docs/probe/dsh-probe-findings.md` and `docs/probe/evidence/remote-run-*`.
 
 ## Configuration
 
-Row config or `TESSERA_PROBE_DIR` environment variable:
+Row config or environment:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `observationDir` | `$TESSERA_PROBE_DIR`, else `<os tmpdir>/tessera-dsh-probe` | Directory for the JSONL file. Resolved to an absolute path. |
+| `observationDir` | `$TESSERA_PROBE_DIR`, else `<DSH_HOME>/state/tessera-dsh-probe` (`~/.dsh/state/tessera-dsh-probe` when `DSH_HOME` is unset) | Directory for the JSONL file. Resolved to an absolute path. |
 | `fileName` | `observations.jsonl` | Plain file name inside `observationDir`; invalid names fall back to the default. |
 | `captureArguments` | `true` | Record a truncated pre-execute argument preview and argument keys. Set `false` to omit argument content. |
 | `observeOuter` | `true` | Also register `{ prepend: true }` observers for `tools/post-execute` and `tools/ptc-dispatch-log`. |
@@ -215,15 +241,26 @@ Row config or `TESSERA_PROBE_DIR` environment variable:
 | `maxRecords` | `5000` (100–100000) | In-memory ring capacity; older records are dropped from memory only (the JSONL file keeps them). |
 | `remoteUrl` | `$TESSERA_PROBE_URL`, else none | Optional remote service base URL; requires `remoteToken`. |
 | `remoteToken` | `$TESSERA_PROBE_TOKEN`, else none | Optional bearer token; never recorded. |
+| `injectResumeNote` | `false` | Queue a bounded resume note via `Agent.inject` on `agent/created` (idempotent per agent id; failure isolated). |
+| `resumeNoteText` | built-in note | Note text; trimmed and bounded to 4000 chars (blank uses the default). |
+| `replaceLargeResults` | `false` | Ingest an oversized successful text-only result and return a bounded pointer/preview after ingest + read-back verify; fail-open, never replaces `value`. |
+| `replaceMinChars` | `4000` (500–1000000) | Minimum total text characters for replacement. |
+| `replacePreviewChars` | `480` (80–4000) | Preview length embedded in the returned pointer. |
+| `replaceToolNames` | all tools | Optional list of tool names eligible for replacement. |
+| `execToolEnabled` | `false` | P-04 privileged opt-in. `true` is **refused** at activation; no execution tool is ever registered. |
 
 ### Persistence
 
-Each observation is one JSON object per line in
-`<observationDir>/<fileName>`, e.g.:
-
-```json
-{"seq":11,"at":"2026-12-18T15:21:35.929Z","pid":158740,"kind":"tools/result","phase":"final","tool":"tessera_probe","callId":"call_chatcmpl-probe-1","agentId":"session-...","isError":false,"blockTypes":["text"],"textLengths":[49932],"firstTextPreview":"Tessera core probe ok....","lastTextTail":"...tessera_probe.txt. Use read with offset/limit, or grep this path to search within it.)","firstTextHasSpillNotice":true,"anyTextHasSpillNotice":true,"lastTextEndsWithSpillNotice":true}
-```
+Observations are one JSON object per line in `<observationDir>/<fileName>`.
+The default directory follows DSH's state category layout:
+`<DSH_HOME>/state/tessera-dsh-probe` (mirroring
+`dshPath({ category: 'state' }, 'tessera-dsh-probe')` from
+`@deepseek-ai/dsh-home-paths`; `DSH_HOME` defaults to `~/.dsh`). The
+self-contained bundle does not import `@deepseek-ai/*`, so it applies the same
+resolution rule locally. `observationDir` and `TESSERA_PROBE_DIR` remain
+explicit higher-precedence overrides, and `plugin/apply` records
+`observationDirSource` (`config`/`env`/`dsh-state`) plus the resolved path.
+No writes happen outside the configured directory or the isolated DSH home.
 
 Sequence numbers are monotonic per plugin instance. The report tool reads
 the in-memory ring plus the persisted file's line count; `fileLines` and
@@ -234,54 +271,144 @@ the in-memory ring plus the persisted file's line count; `fileLines` and
 The probe recognizes the DSH spill notice text convention (from
 `@deepseek-ai/dsh-spill-policy/src/notice.ts`), e.g.
 `(Omitted 10308 bytes. Full formatted result stored at: <locator>. <hint>)`.
-It is a text heuristic, not proof of origin. In the live run, the
-post-execute observers saw the raw 60,000-character content
-(`firstTextHasSpillNotice: false`), while `tools/result` and the next model
-request saw the bounded 49,932-character content (spill notice true). The
-spill policy is prepended before this bundle and bounds after calling
-`next()`; this bundle's own `{ prepend: true }` listeners sit inside it. See
-the findings document for the exact evidence.
+It is a text heuristic, not proof of origin. In the live rc.3 runs (and the
+coordinator's rc.4 baseline recheck), the post-execute observers saw the raw
+60,000-character content (`firstTextHasSpillNotice: false`), while
+`tools/result` and the next model request saw the bounded 49,932-character
+content (spill notice true). The spill policy is prepended before this bundle
+and bounds after calling `next()`; this bundle's own `{ prepend: true }`
+listeners sit inside it. See the findings document for the exact evidence.
+
+## Result replacement (P-03)
+
+Enabled with `replaceLargeResults: true`. The probe's **default**
+(non-prepended) `tools/post-execute` listener is the one that replaces content:
+
+- It calls `next()` first and only acts on a plain `accept` decision (no
+  prior `content`/`value` override), a non-error result whose content is
+  non-empty and text-only, a tool allowed by `replaceToolNames`, and total
+  text of at least `replaceMinChars`.
+- It ingests the complete text through the selected core bridge (`captureText`)
+  and reads the artifact back with `get`; the pointer is returned only when
+  the ingest is searchable and the read-back blocks match exactly.
+- The pointer is a single bounded text block beginning `[Tessera artifact]`
+  with artifact id, workspace, mode, stored size, and a preview bounded to
+  `replacePreviewChars`.
+- On any failure (ingest error, non-searchable, verification mismatch,
+  exception) it returns the **original decision object** unchanged. Small,
+  error, and non-text (image/structured) results are preserved. `value` is
+  never replaced — including for PTC nested calls, whose program receives
+  `value` while the durable log copy receives the content projection.
+- It is idempotent per call: a second pass returns the original decision, and
+  an already-replaced decision is left unchanged.
+- Because the default listener is inside any enclosing spill policy, its
+  small pointer is what spill sees; a pointer under budget passes through
+  unchanged. This holds whether spill is outside the prepended observer or
+  between the prepended observer and the default listener.
+
+`projectContent`/`finalizeContent` were rejected for this: both are
+synchronous, and `finalizeContent` runs after post-execute policy (too late to
+cooperate with spill); `tools/ptc-dispatch-log` only changes the durable PTC
+log copy; replacing `value` would re-render the canonical value and break PTC.
+
+## Resume-note injection (P-02)
+
+Enabled with `injectResumeNote: true`. On every `agent/created` event the probe
+builds a frozen user-role notice message
+`{ id, role: 'user', content: [{ type: 'text', text }], source: { kind:
+'tessera-probe', form: 'notice', summary } }` (the same structural shape DSH's
+own `createUserMessage` produces; producer source kinds are merge-extensible)
+and calls `agent.inject(message)`. It is bounded to 4000 chars, deduplicated
+per agent id (a repeated creation for the same id records
+`injectFailure: 'already-injected'` and does not inject again), and wrapped so
+a throwing or missing injector is recorded (`injectFailure`) without failing
+agent creation. The observation records `agentId`, `source`, `injected`,
+`injectAttempted`, `injectFailure`, `injectDuplicate`, `injectNoteChars`, and
+`injectNoteSource`. Default is off (`injectFailure: 'disabled'`).
+
+## Execution/sandbox decision (P-04)
+
+**Decision: disabled by default; no execution tool is registered; an explicit
+`execToolEnabled: true` is refused at activation.**
+
+DSH exposes `ctx.sandbox.confine(argv, policy, signal)` (fails closed with
+`SANDBOX_UNAVAILABLE`, no unconfined passthrough), `ctx.sandboxPolicy.resolve()`
+for the per-session policy, `ctx.subprocess`, and the confined Node PTC
+runtime. A probe-owned `ctx_execute` would have to resolve the session's
+sandbox policy and spawn only the confined argv; wiring and live-proving that
+(including the documented partial Windows ACL enforcement) is not achievable
+without a live run, and offering an unconfined tool would bypass the sandbox.
+The probe therefore exposes no execution tool; `plugin/apply` and the report
+record `executionTool: 'disabled'`, `executionDecision: 'disabled-by-default'`,
+and the reason. What remains unproved is listed in the findings (P-04).
+
+## Tool schema token cost (P-06)
+
+`plugin/apply` and `tessera_probe_report` include `toolSchemaCosts` for the
+registered probe tools: compact JSON of `{ name, description, parameters }`
+(DSH's projected model-facing surface), with exact `chars` and UTF-8 `bytes`
+and `estimatedTokens = ceil(bytes / 4)` (`toolSchemaEstimateMethod:
+'utf8-bytes-div-4'`). This is an estimate, not a tokenizer count. To measure
+actual payload cost, `scripts/mock-llm-server.mjs` records the serialized
+schema size of every offered tool in each model request
+(`toolSchemaTotalChars/Bytes`, `toolSchemaTotalEstimatedTokens`,
+`probeToolSchemas`), so a baseline run without the probe can be compared with
+a run with it. No new runtime dependency is introduced.
 
 ## Tests
 
-`tests/plugin.test.ts` uses a fake DSH context (no real harness) to verify:
+`tests/plugin.test.ts` (17 tests) uses a fake DSH context (no real harness) to
+verify the original observe-only contract: registrations, pass-through,
+exception safety, config, tool schemas/report, local/remote mode resolution,
+and token redaction.
 
-- both tools and all hooks are registered, with the expected prepended
-  observers;
-- pre-execute records request/decision and returns allow/deny unchanged;
-- post-execute records block types, lengths, spill flags, and decisions
-  without replacing `next()`;
-- `tools/ptc-dispatch-log` records the log copy shape and returns the
-  content object unchanged;
-- `tools/result` and `agent/created` record the expected fields;
-- `agent/created` never throws on a hostile payload and never injects;
-- observer failures (unwritable observation dir) and `next()` failures do
-  not change pass-through behavior (the latter are recorded and rethrown);
-- the bundled core performs a real ingest + search, duplicate ingest
-  deduplicates, `padChars` reaches the rendered length, and `fail: true`
-  rejects;
-- remote mode calls `createRemoteTessera` (stubbed `fetch`): verifies the
-  service URLs, `Authorization: Bearer` header, ingest/search bodies,
-  `coreMode: remote`, and that the token is absent from observations, report,
-  and persisted JSONL; a service error envelope surfaces as a tool failure
-  and is recorded; supplying only one remote half stays local and records a
-  warning;
-- the report tool reads memory and file and lists spill observations.
+`tests/followup.test.ts` (21 tests) covers the follow-up rows:
+
+- P-02: note injected with the expected user-message shape and outcome
+  observation; duplicate-free per agent id; failure/hostile-payload isolation;
+  note bound and `startup`/`resume`/`clear`/`compact` sources; default off.
+- P-03: pointer after ingest, bounded size/preview, value not replaced;
+  small/error/non-text/policy-overridden preservation with original decision
+  identity; PTC nested value untouched; remote ingest + read-back verification;
+  fail-open on ingest failure; idempotence; spill cooperation in both
+  composition orders; tool allowlist.
+- P-04: no execution tool; disabled-by-default record; `execToolEnabled: true`
+  refused without registering or listening.
+- P-05: DSH home state default, explicit overrides, blank/tilde `DSH_HOME`,
+  and real write under the state path.
+- P-06: apply/report schema cost fields and estimator consistency.
+- P-07: PTC nested call through the remote bridge; auth failure typed
+  `FORBIDDEN` with `errorCode` recorded and hooks intact; network failure
+  typed `UNAVAILABLE` and replacement fails open.
+
+`tests/schema-cost.test.ts` (4 tests) unit-tests the estimator, UTF-8 byte
+measurement (including multibyte text), and totals.
 
 ## Known limits / not verified
 
+- The original live evidence was collected on DSH 0.3.0-rc.3; the running
+  harness is now 0.3.0-rc.4. The coordinator re-checked the rc.4 baseline
+  (native/PTC/remote exit 0, same 60,000 → 49,932 behavior); the full RC.4
+  walk and the P-01…P-07 live walks are coordinator-owned and still owed as of
+  this lane's commit.
 - No real LLM provider was called; live runs used the local mock server.
   Real-provider streaming/replay compatibility is unverified.
 - Remote mode was live-confirmed only against the local Phase 0 service
-  (`node packages/service/lib/cli.js`, in-memory backend, shared test token).
-  Network failures/TLS/production auth and PTC + remote combined were not
-  live-tested (remote failure mapping is unit-tested).
+  (`node packages/service/lib/cli.js`, in-memory backend, shared test token)
+  on rc.3. Network/TLS/production auth, PTC + remote combined, and live
+  wrong-token/unreachable paths are implemented and unit-tested against the
+  real client, but live walks remain owed (W-P07).
+- `clear` and `compact` are in DSH's `SessionStartSource` union, but no live
+  creation path in the installed 0.3.0-rc.4 packages was found that emits them
+  (the running paths emit `startup`/`resume`). The listener handles all four
+  and fake-context tests cover all four; live evidence for `clear`/`compact`
+  is not obtainable from the headless profile and remains unproved.
 - The probe cannot observe the post-spill `post-execute` or
   `ptc-dispatch-log` decision because spill policy runs outside it; it
-  observes the final result via `tools/result` and the durable session
-  events in the evidence. See `docs/probe/dsh-probe-findings.md`.
-- No `post-execute` replacement/block behavior, approval/deny path,
-  non-`startup` `agent/created` source, or `injectOnCreate` behavior is
-  implemented or live-tested.
+  observes the final result via `tools/result`. Replacement returns a small
+  pointer, so it is not re-bounded by spill; explicit live spill interaction
+  proof is W-P03.
+- Execution/sandbox (`ctx_execute`) is intentionally not implemented; the
+  evidence for that decision is source-read only (see findings P-04).
 - Only the local-host default is used; execution-host (`host: 'bound'` /
   explicit host) behavior is unverified.

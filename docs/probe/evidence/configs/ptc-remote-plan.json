@@ -1,0 +1,12 @@
+[
+  {
+    "tool": "run_code",
+    "args": {
+      "description": "Call the Tessera probe and report inside a program against the remote service",
+      "code": "inspect(await tools.tessera_probe({ message: 'ptc remote followup probe', padChars: 60000 }));\ninspect(await tools.tessera_probe_report({ limit: 40 }));"
+    }
+  },
+  {
+    "text": "PTC remote probe complete. I used run_code to call tessera_probe and tessera_probe_report."
+  }
+]

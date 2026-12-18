@@ -15,7 +15,7 @@ This repository is in **Phase 0** — contracts, the first DSH feasibility probe
 | `@agenticos/tessera-core` | Harness-neutral model, operations and ports. No DSH, SQLite or cloud-provider imports. Includes a minimal in-memory reference implementation for Phase 0. |
 | `@agenticos/tessera-client` | Remote implementation of the `Tessera` operations over a versioned JSON API. |
 | `@agenticos/tessera-service` | Minimal HTTP service that exposes the core operations; Phase 0 smoke only, auth/workspace policy is a stub. |
-| `@agenticos/tessera-dsh` | DeepSeek Harness probe bundle (Phase 0): tools + observe-only hooks, local in-memory mode and remote-service mode. Not yet the production adapter. |
+| `@agenticos/tessera-dsh` | DeepSeek Harness probe bundle (Phase 0, 0.3.0 line): tools, observe-only hooks plus config-gated result replacement (bounded pointer after ingest) and resume-note injection, local in-memory mode and remote-service mode, DSH state-directory default. No execution tool (P-04 disabled-by-default). Not yet the production adapter. |
 
 ## Ground rules
 

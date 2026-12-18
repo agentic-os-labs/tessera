@@ -133,6 +133,25 @@ const server = createServer(async (req, res) => {
     const id = `chatcmpl-probe-${requestCount}`;
     const model = typeof body.model === 'string' ? body.model : 'probe-model';
     const tools = Array.isArray(body.tools) ? body.tools.map((tool) => tool?.function?.name ?? tool?.name).filter(Boolean) : [];
+    // P-06: record the actual serialized schema surface the model received for
+    // every offered tool so the coordinator can measure real payload cost
+    // against a baseline without a tokenizer dependency. Token figures are the
+    // documented `ceil(UTF-8 bytes / 4)` estimate; chars/bytes are exact.
+    const toolSchemas = (Array.isArray(body.tools) ? body.tools : []).map((tool) => {
+      const name = tool?.function?.name ?? tool?.name ?? '';
+      let serialized = 'null';
+      try {
+        serialized = JSON.stringify(tool ?? null);
+      } catch {
+        // An unserializable entry contributes zero measurable bytes.
+      }
+      const chars = serialized.length;
+      const bytes = Buffer.byteLength(serialized, 'utf8');
+      return { name: typeof name === 'string' ? name : '', chars, bytes, estimatedTokens: Math.ceil(bytes / 4) };
+    });
+    const probeToolSchemas = toolSchemas.filter((entry) => entry.name === 'tessera_probe' || entry.name === 'tessera_probe_report');
+    const toolSchemaTotalChars = toolSchemas.reduce((total, entry) => total + entry.chars, 0);
+    const toolSchemaTotalBytes = toolSchemas.reduce((total, entry) => total + entry.bytes, 0);
     const messages = Array.isArray(body.messages) ? body.messages : [];
     const roles = messages.map((m) => m.role);
     const toolMessages = messages.filter((m) => m.role === 'tool');
@@ -142,6 +161,12 @@ const server = createServer(async (req, res) => {
       model,
       stream: body.stream === true,
       tools,
+      toolCount: toolSchemas.length,
+      toolSchemaTotalChars,
+      toolSchemaTotalBytes,
+      toolSchemaTotalEstimatedTokens: Math.ceil(toolSchemaTotalBytes / 4),
+      toolSchemaEstimateMethod: 'utf8-bytes-div-4',
+      probeToolSchemas,
       roles,
       toolResultCount: toolMessages.length,
       lastToolPreview: lastTool === undefined ? undefined : String(lastTool.content ?? '').slice(0, 240),

@@ -1,0 +1,62 @@
+﻿Tessera DSH probe — probe-followup lane (P-01..P-07) scoped gate evidence
+Lane: probe-followup | Branch: lane/probe-followup | Base: 712e1db289c7d24afc2df3e3ecd5876bbc87ee91
+Date: 2026-12-18 | Worktree: C:\Workspace\agenticos\.dsh\worktrees\tessera-probe-followup
+Live DSH/service/mock runs: NOT run by this lane (coordinator-only).
+
+== 1. Parent-failing proof (new tests added before src changes) ==
+Prerequisites: pnpm --filter @agenticos/tessera-core build (exit 0), pnpm --filter @agenticos/tessera-client build (exit 0); generated lib/ only, no core/client source edits.
+Command: pnpm --filter @agenticos/tessera-dsh test
+Result: exit 1 | Test Files 2 failed | 1 passed (3) | Tests 21 failed | 17 passed (38)
+Existing rc.3 baseline suite: tests/plugin.test.ts 17 passed (unchanged).
+New tests failing on the parent (named):
+× P-02 agent.inject resume note > injects a bounded resume note on agent/created when enabled and records the outcome 24ms
+× P-02 agent.inject resume note > is idempotent per agent id: repeated creation does not inject a duplicate note 5ms
+× P-02 agent.inject resume note > isolates injection failures and hostile payloads without failing agent creation 18ms
+× P-02 agent.inject resume note > bounds the resume note and covers startup, resume, clear and compact sources 6ms
+× P-02 agent.inject resume note > leaves injection off by default and records why 6ms
+× P-03 post-execute content replacement > replaces an oversized successful text result with a bounded pointer after ingest 7ms
+× P-03 post-execute content replacement > preserves small, error, non-text and policy-overridden results, returning the original decision 14ms
+× P-03 post-execute content replacement > never replaces value and keeps a PTC nested call value untouched 4ms
+× P-03 post-execute content replacement > fails open on ingest failure, keeping the original decision and host output intact 7ms
+× P-03 post-execute content replacement > is idempotent per call and leaves an already-replaced decision unchanged 4ms
+× P-03 post-execute content replacement > cooperates with a spill policy mounted outside or between the probe listeners 10ms
+× P-03 post-execute content replacement > ingests and verifies the complete result through the remote service when configured 4ms
+× P-03 post-execute content replacement > limits replacement to configured tool names 5ms
+× P-04 execution/sandbox decision > registers no execution tool and records the disabled-by-default decision 5ms
+× P-04 execution/sandbox decision > refuses an explicitly privileged execution option instead of running unconfined 3ms
+× P-05 DSH state directory helper > defaults plugin state under the DSH home state directory and keeps explicit overrides 3ms
+× P-05 DSH state directory helper > writes observations under the DSH home state path when no explicit directory is given 3ms
+× P-06 tool schema token cost > records probe tool schema cost estimates at apply and reports them 3ms
+× P-07 remote-mode edge cases > runs a PTC nested probe call through the same remote core bridge 13ms
+× P-07 remote-mode edge cases > maps a remote auth failure to a typed error, records it, and leaves host hooks intact 6ms
+× P-07 remote-mode edge cases > maps a remote network failure to UNAVAILABLE and fails open on replacement 10ms
+New module absent on the parent: tests/schema-cost.test.ts failed to resolve ../src/schema-cost.js (module did not exist).
+
+== 2. Green scoped gates (final state on lane/probe-followup) ==
+Command: pnpm --filter @agenticos/tessera-dsh typecheck -> exit 0 (tsc -p tsconfig.json --noEmit; no diagnostics).
+Command: pnpm --filter @agenticos/tessera-dsh test -> exit 0
+  ✓ tests/schema-cost.test.ts (4 tests) 6ms
+  ✓ tests/plugin.test.ts (17 tests) 120ms
+  ✓ tests/followup.test.ts (21 tests) 156ms
+  Test Files  3 passed (3)
+  Tests  42 passed (42)
+  Duration  1.16s (transform 439ms, setup 0ms, collect 917ms, tests 282ms, environment 1ms, prepare 694ms)
+Command: pnpm --filter @agenticos/tessera-dsh build -> exit 0
+  Built packages\dsh\lib\index.js (105448 bytes)
+  Bundled Tessera Core modules: packages\core\lib\version.js, packages\core\lib\ids.js, packages\core\lib\errors.js, packages\core\lib\model.js, packages\core\lib\operations.js, packages\core\lib\ports.js, packages\core\lib\hash.js, packages\core\lib\core.js, packages\core\lib\memory.js, packages\core\lib\index.js
+  Bundled Tessera Client modules: packages\client\lib\client.js, packages\client\lib\index.js
+  Exports: EXECUTION_DECISION, EXECUTION_REASON, PROBE_VERSION, STATE_OWNER, apply, buildProbeTool, buildReportTool, inject, name, resolveProbeConfig
+
+== 3. engines.dsh compatibility check (read-only; installed semver with DSH includePrerelease rule) ==
+Range: ^0.3.0-rc.3 (unchanged; no widening, no 0.1/0.2 back-support)
+0.1.7-rc.2 false | 0.2.0 false | 0.2.9 false | 0.3.0-rc.2 false | 0.3.0-rc.3 true | 0.3.0-rc.4 true
+0.3.0 true | 0.3.1 true | 0.3.9 true | 0.4.0-0 false | 0.4.0 false
+Widened >=0.1.7-rc.2 <0.4.0-0 would accept 0.2.5: true (rejected by owner policy; remains reverted).
+
+== 4. Scope / no-touch ==
+No changes to packages/core, packages/service, packages/client, docs/progress/coordinator.md, BACKLOG, LANE-PLAN, or the main checkout.
+No DSH start, no mock LLM, no Tessera service, no watcher/DB/browser; active desktop profile untouched.
+
+== 5. Not verified by this lane (coordinator walks owed) ==
+W-P01..W-P07 live walks; clear/compact agent/created sources live (no emitting path found in installed rc.4 packages);
+live remote auth/network failure and replacement fail-open; hosted cloud OPS-01 (owner-only).
