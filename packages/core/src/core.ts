@@ -1,5 +1,6 @@
+import { buildContentChunks } from './chunking.js';
 import { TesseraError } from './errors.js';
-import { approximateTokens, canonicalContent, chunkText, measureContent, sha256Hex } from './hash.js';
+import { approximateTokens, canonicalContent, measureContent, sha256Hex, type ContentMetrics } from './hash.js';
 import type {
   AnalysisRequest,
   AnalysisResult,
@@ -10,7 +11,6 @@ import type {
   Checkpoint,
   CheckpointInput,
   CheckpointItem,
-  ChunkRecord,
   ContentBlock,
   ContentRange,
   DoctorReport,
@@ -132,37 +132,17 @@ function validateCheckpointItems(items: CheckpointItem[]): void {
   }
 }
 
-function buildChunks(artifact: Artifact, blocks: ContentBlock[]): ChunkRecord[] {
-  const chunks: ChunkRecord[] = [];
-  let ordinal = 0;
-  for (const [blockIndex, block] of blocks.entries()) {
-    if (block.kind === 'binary') continue;
-    const text = block.kind === 'text' ? block.text : JSON.stringify(block.value, null, 2);
-    const pieces = chunkText(text);
-    // The base path is fixed; a small `start`/`end` span inside each chunk is sufficient for Phase 0 evidence.
-    const sourcePath: Array<string | number> = ['blocks', blockIndex];
-    for (const piece of pieces) {
-      chunks.push({
-        id: `${artifact.id}:${ordinal}`,
-        workspaceId: artifact.workspaceId,
-        artifactId: artifact.id,
-        ...(artifact.origin.sessionId === undefined ? {} : { sessionId: artifact.origin.sessionId }),
-        ordinal,
-        text: piece.text,
-        sourcePath,
-        start: piece.start,
-        end: piece.end,
-        source: artifact.origin.source,
-        createdAt: artifact.origin.createdAt,
-      });
-      ordinal += 1;
-    }
-  }
-  return chunks;
-}
-
 export function createCore(ports: CorePorts, options: CoreOptions = {}): Tessera {
   const { contentStore, artifacts, checkpoints, search, ledger, changes, clock, ids } = ports;
+  const transaction = ports.transaction === undefined ? undefined : ports.transaction.bind(ports);
+
+  /**
+   * Runs `work` inside the store's transaction seam when the assembly provides one.
+   * The core itself stays database-free; without a seam every port call commits on its own.
+   */
+  async function withTransaction<T>(work: () => Promise<T>): Promise<T> {
+    return transaction === undefined ? work() : transaction(work);
+  }
 
   async function appendChange(
     workspaceId: string,
@@ -205,6 +185,17 @@ export function createCore(ports: CorePorts, options: CoreOptions = {}): Tessera
   }
 
   async function ingest(input: IngestInput): Promise<IngestResult> {
+    // Validation and hashing happen before the transaction so invalid input never opens a write lock.
+    const prepared = await prepareIngest(input);
+    return withTransaction(() => ingestPrepared(prepared.input, prepared.now, prepared.contentHash, prepared.metrics));
+  }
+
+  async function prepareIngest(input: IngestInput): Promise<{
+    input: IngestInput;
+    now: string;
+    contentHash: string;
+    metrics: ContentMetrics;
+  }> {
     assertWorkspace(input?.workspaceId);
     nonEmptyString(input.principalId, 'principalId');
     if (input.source === null || typeof input.source !== 'object') {
@@ -216,7 +207,15 @@ export function createCore(ports: CorePorts, options: CoreOptions = {}): Tessera
     const canonical = canonicalContent(input.content);
     const contentHash = await sha256Hex(canonical);
     const metrics = measureContent(input.content);
+    return { input, now, contentHash, metrics };
+  }
 
+  async function ingestPrepared(
+    input: IngestInput,
+    now: string,
+    contentHash: string,
+    metrics: ContentMetrics,
+  ): Promise<IngestResult> {
     const existing = await artifacts.findByHash(input.workspaceId, contentHash);
     if (existing !== undefined) {
       await appendLedger({
@@ -262,7 +261,7 @@ export function createCore(ports: CorePorts, options: CoreOptions = {}): Tessera
       byteSize: metrics.byteSize,
     };
     await contentStore.put(stored);
-    const chunks = buildChunks(artifact, input.content);
+    const chunks = buildContentChunks(artifact, input.content);
     await search.indexChunks(chunks);
     const ready: Artifact = { ...artifact, searchable: true };
     await artifacts.save(ready);
@@ -333,6 +332,10 @@ export function createCore(ports: CorePorts, options: CoreOptions = {}): Tessera
     if (input.title !== undefined && typeof input.title !== 'string') {
       throw new TesseraError('INVALID_ARGUMENT', 'title must be a string');
     }
+    return withTransaction(() => saveCheckpointPrepared(input));
+  }
+
+  async function saveCheckpointPrepared(input: CheckpointInput): Promise<Checkpoint> {
     const scope: SessionScope = { workspaceId: input.workspaceId, sessionId: input.sessionId };
     const latest = await checkpoints.latest(scope);
     const currentRevision = latest?.revision ?? 0;
@@ -490,6 +493,12 @@ export function createCore(ports: CorePorts, options: CoreOptions = {}): Tessera
     if (request.everything !== true && request.before === undefined && (request.artifactIds === undefined || request.artifactIds.length === 0)) {
       throw new TesseraError('INVALID_ARGUMENT', 'purge requires artifactIds, before, or everything: true');
     }
+    // A dry run only reads; a real purge commits content deletion, tombstones and ledger writes together.
+    if (request.dryRun === true) return purgePrepared(request);
+    return withTransaction(() => purgePrepared(request));
+  }
+
+  async function purgePrepared(request: PurgeRequest): Promise<PurgeReport> {
     const all = await artifacts.listByWorkspace(request.workspaceId);
     const ids = request.artifactIds === undefined ? undefined : new Set(request.artifactIds);
     const targets = all.filter((artifact) => {
@@ -570,31 +579,38 @@ export function createCore(ports: CorePorts, options: CoreOptions = {}): Tessera
     if (!Array.isArray(result.output)) {
       throw new TesseraError('INTERNAL', 'runner returned no output block array');
     }
-    let artifactId: string | undefined;
-    if (result.output.length > 0) {
-      const ingested = await ingest({
+    // The runner may be slow or external: it runs before any write lock is taken. The output
+    // artifact ingest and the analyzed ledger entry then commit together (or roll back together).
+    return withTransaction(async () => {
+      let artifactId: string | undefined;
+      if (result.output.length > 0) {
+        // Already inside the transaction opened by analyze; write the output without a nested transaction.
+        const outputInput: IngestInput = {
+          workspaceId: request.workspaceId,
+          ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
+          principalId: request.principalId,
+          source: { kind: 'analysis', name: 'analyze' },
+          content: result.output,
+        };
+        const prepared = await prepareIngest(outputInput);
+        const ingested = await ingestPrepared(prepared.input, prepared.now, prepared.contentHash, prepared.metrics);
+        artifactId = ingested.artifact.id;
+      }
+      await appendLedger({
         workspaceId: request.workspaceId,
         ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
         principalId: request.principalId,
-        source: { kind: 'analysis', name: 'analyze' },
-        content: result.output,
+        action: 'analyzed',
+        outcome: 'ok',
+        ...(artifactId === undefined ? {} : { artifactId }),
+        detail: { artifactCount: runnerArtifacts.length, outputBlocks: result.output.length },
       });
-      artifactId = ingested.artifact.id;
-    }
-    await appendLedger({
-      workspaceId: request.workspaceId,
-      ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
-      principalId: request.principalId,
-      action: 'analyzed',
-      outcome: 'ok',
-      ...(artifactId === undefined ? {} : { artifactId }),
-      detail: { artifactCount: runnerArtifacts.length, outputBlocks: result.output.length },
+      return {
+        output: result.output,
+        ...(result.value === undefined ? {} : { value: result.value }),
+        ...(artifactId === undefined ? {} : { artifactId }),
+      };
     });
-    return {
-      output: result.output,
-      ...(result.value === undefined ? {} : { value: result.value }),
-      ...(artifactId === undefined ? {} : { artifactId }),
-    };
   }
 
   return {

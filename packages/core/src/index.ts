@@ -6,4 +6,6 @@ export * from './operations.js';
 export * from './ports.js';
 export * from './core.js';
 export * from './hash.js';
+export * from './chunking.js';
+export * from './search.js';
 export * from './memory.js';

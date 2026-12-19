@@ -22,11 +22,12 @@ Tessera Local is the embedded/private edition. Tessera Cloud is the committed ex
 | Package | Owns | Must not contain |
 |---|---|---|
 | `@agenticos/tessera-core` | Domain model, operations, ports, hashing/chunking helpers, Phase 0 in-memory reference | DSH/Cordis, a database engine, a cloud provider SDK, model-vendor code |
+| `@agenticos/tessera-store-sqlite` | Production local store: SQLite + FTS5 + immutable content files behind the core ports; migrations, transaction seam, repair/diagnostics, performance baseline | DSH/Cordis/host code, cloud-provider SDKs, business rules that belong to the core |
 | `@agenticos/tessera-service` | HTTP transport, auth/workspace policy edge (stub in Phase 0) and service composition | Harness-specific behaviour |
 | `@agenticos/tessera-client` | Remote implementation of `Tessera` over the versioned HTTP API | Core business rules duplicated from the service |
 | `@agenticos/tessera-dsh` | DSH tools/hooks/session mapping/packaging | Core store or search implementation |
 
-`scripts/check-boundary.mjs` enforces the core side. Core currently has **zero runtime dependencies**.
+`scripts/check-boundary.mjs` enforces the core side. Core currently has **zero runtime dependencies**; the SQLite store has only the core as a runtime dependency and uses Node built-ins (`node:sqlite`, `node:fs`, `node:path`, `node:crypto`, `node:async_hooks`).
 
 ## 3. Cloud-shaped core decisions
 
@@ -70,7 +71,7 @@ Phase 0 in-memory core order:
 3. save artifact metadata (`searchable: true`);
 4. append change record and ledger entry.
 
-A returned pointer exists only after content and index are committed. Search is derived data. Phase 1's production store will use a database transaction/outbox and idempotent ingestion protocol; the port set will be refined to express that without changing the user-visible invariant.
+A returned pointer exists only after content and index are committed. Search is derived data. **Phase 1 (TL-01, 2026-12-18)** closes the transaction question for the local store with an optional pure arc: `CorePorts.transaction?<T>(work: () => Promise<T>): Promise<T>` (see §5). The core wraps ingest (including dedupe), checkpoint save, real purge and the write phase of analyze in one transaction when the seam is present; validation and hashing happen before the transaction, and `analyze`'s `Runner` runs outside it. The hosted store's outbox/ingestion protocol remains a cloud-phase decision.
 
 ### 3.5 Checkpoints and provenance
 
@@ -116,7 +117,7 @@ DSH-specific concerns remain in `@agenticos/tessera-dsh`:
 
 Phase 0 probe details and live findings are in `docs/probe/` (follow-up walks: [`probe/evidence/followup-rc4/`](./probe/evidence/followup-rc4/README.md)) and the Agentic OS precheck note (`2026-12-18-dsh-feasibility-precheck.md`).
 
-## 5. Phase 0 reference implementation vs production
+## 5. Phase 0 reference implementation vs production local store
 
 `createInMemoryTessera()` is a deliberate Phase 0 contract exerciser and smoke backend. It is **not** the production local engine:
 
@@ -125,7 +126,18 @@ Phase 0 probe details and live findings are in `docs/probe/` (follow-up walks: [
 - no transactions/outbox across ports;
 - no encryption, retention jobs or sync replication.
 
-The production local store (`store-sqlite`), service hardening and sync arrive in later phases. Keeping the reference implementation small lets the operation contract, error taxonomy and remote client be tested now without pretending the persistence problem is solved.
+The production local store is **`@agenticos/tessera-store-sqlite`** (Phase 1 / TL-01, built 2026-12-18; full API and measured numbers in [`packages/store-sqlite/README.md`](../packages/store-sqlite/README.md)):
+
+- **Storage:** `node:sqlite` (`DatabaseSync`, verified Node 24.19 / SQLite 3.53.3), WAL, `foreign_keys = ON`, configurable busy timeout, `synchronous = FULL` by default (`NORMAL` opt-in). No native modules and no new runtime dependencies.
+- **Durability and layout:** `<dataDir>/tessera.sqlite` plus immutable content files under `<dataDir>/content/<sha256(workspaceId:contentHash)>.json`; metadata rows in `contents`, `artifacts`, `checkpoints`, `ledger_entries`, `changes` and the derived `chunks`/`chunks_fts` projection. Schema version 1, forward-only migrations stamped in `schema_migrations` + `PRAGMA user_version`; idempotent on reopen, rejects newer schemas and corrupt databases with typed `UNAVAILABLE` errors. FTS5 availability is probed at open with a clear failure message.
+- **Transactions / atomicity:** the store implements `CorePorts.transaction` over its single synchronous connection: a per-database-path in-process FIFO queue (shared across handles), `AsyncLocalStorage` transaction context so port calls join the open transaction, `BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK`, and SQLite savepoints for nested transactions. Content files created inside a transaction are removed on rollback; content files deleted by purge are unlinked only after commit. A late-write fault injected with a SQLite `RAISE(ABORT)` trigger rolls back content, index, artifact, checkpoint, change, ledger and file state completely. `close()` drains in-flight operations (including a running `Runner` in `analyze`) before closing; new operations are rejected once closing starts. Cross-process contention uses SQLite locking with busy errors mapped to retryable `UNAVAILABLE`.
+- **Search:** FTS5 `unicode61` (`remove_diacritics 0`, `tokenchars '_'`) with the core's shared tokenizer: case-insensitive, **token-prefix** matching, OR-ed terms, BM25 ranking with a deterministic `chunkId` tie-break. Queries are built only from quoted literal tokens, so FTS operators/punctuation/SQL-injection shapes never act as syntax or throw. Snippets use the core's code-point-bounded builder; `sourcePath` and code-point `start`/`end` locators round-trip into checkpoint evidence. The in-memory fake's matching was aligned to token-prefix so the shared contract suite has identical hit identity on both backends (scores differ by design).
+- **Chunking:** the production policy is shared in `packages/core/src/chunking.ts`: 1200 code points per chunk with up to 120 overlap, preferring line/whitespace boundaries within the window, falling back to hard cuts, never splitting surrogate pairs; text + pretty-printed JSON data indexed, binary skipped. The store's repair path calls the same `buildContentChunks`, so rebuilds cannot drift from ingest.
+- **Recovery:** search is derived; `repair()` recreates lost `chunks`/`chunks_fts`, rebuilds from artifacts + verified content, re-adopts `contents` rows from valid files when metadata was lost, de-indexes and marks unreadable artifacts non-searchable, reports missing/corrupt content and cleans orphan/temp files. `get()` verifies the content hash on every read and throws `UNAVAILABLE` rather than returning tampered data; `diagnostics()` reports schema/journal/foreign-keys/FTS5/content/orphan/pending-cleanup checks.
+- **Measured baseline (this machine, Node 24.19, 60,000-char artifact → 56 chunks, median of 6 runs; final gate run):** ingest 29.1 ms, search 1.02 ms, get 2.08 ms, dedupe ingest 6.28 ms, common-term search 3.06 ms (earlier runs: 29.5–39.4 ms ingest, 1.02–1.06 ms search, 2.08–2.50 ms get). Full numbers and ceilings are in the store README.
+- **Still not production:** no encryption at rest, retention jobs, sync/replication, cross-device sharing, auth or quotas; `repair()` assumes single-writer maintenance; `node:sqlite` is still flagged experimental in Node's typings; the DSH adapter does not use this store yet (Phase 2 / TL-03).
+
+Service hardening and sync arrive in later phases. Keeping the reference implementation small lets the operation contract, error taxonomy and remote client be tested without pretending the persistence problem is solved; the store is a separate assembly of the same core behind the same ports, and G1's contract suite runs unchanged against both.
 
 ## 6. Open decisions to close in later phases
 
@@ -133,7 +145,8 @@ The production local store (`store-sqlite`), service hardening and sync arrive i
 - Authentication provider and workspace membership model.
 - Ingestion transaction/outbox design for the hosted store.
 - Bidirectional sync protocol, conflict policy and deletion propagation.
-- Local SQLite schema and migration strategy.
+- ~~Local SQLite schema and migration strategy.~~ **Decided (Phase 1, TL-01):** schema v1 in `packages/store-sqlite/src/sqlite/schema.ts`, forward-only migrations in `schema_migrations` + `PRAGMA user_version`, WAL + `foreign_keys = ON`, no cross-table FKs in v1 (independent ports; audit/tombstones must outlive artifacts); see §5 and the store README.
 - Token estimation strategy and exact performance budgets. (The probe's P-06 schema-cost measurement uses exact UTF-8 bytes and `ceil(bytes/4)` only as an estimate; W-P06 measured a payload delta of +2 tools / +1,486 wire bytes / +371 estimated tokens.)
+- Local search semantics and chunking policy. **Decided (Phase 1, TL-01):** token-prefix OR search over FTS5 with BM25 ranking and shared snippets; 1200/120 code-point boundary-aware chunking shared by ingest and rebuild; see §5.
 - Hosted deployment topology and provider — the only open Gate G0 item (`OPS-01`, owner-only); the Phase 0 service ran on loopback only.
 - DSH execution runner selection — **Phase 0 decision (P-04, live-verified W-P04):** disabled by default; no execution tool is registered and a privileged opt-in is refused. A future `ctx_execute` must resolve the session `ctx.sandboxPolicy` and run only `ctx.sandbox.confine`-wrapped argv (or reuse the confined PTC runtime) through `ctx.subprocess`; the confined path, partial Windows ACL enforcement and approval/deny remain unproved.

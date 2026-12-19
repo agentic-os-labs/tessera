@@ -1,6 +1,7 @@
 import { createCore } from './core.js';
 import { TesseraError } from './errors.js';
 import { randomIds, systemClock, type Clock, type IdGenerator } from './ids.js';
+import { buildSnippet, tokenizeSearchTerms, tokenizeText } from './search.js';
 import type {
   Artifact,
   ArtifactRef,
@@ -34,33 +35,19 @@ function scopeKey(scope: SessionScope): string {
   return `${scope.workspaceId}\u0000${scope.sessionId}`;
 }
 
-function tokenize(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
-}
-
-function countOccurrences(haystack: string, needle: string): number {
-  if (needle.length === 0) return 0;
-  let count = 0;
-  let index = 0;
-  while ((index = haystack.indexOf(needle, index)) !== -1) {
-    count += 1;
-    index += needle.length;
+/**
+ * Mirrors the SQLite/FTS5 matching semantics: case-insensitive token-prefix matching with
+ * OR-ed query terms. The score counts matching token occurrences (a planning heuristic,
+ * not BM25), which is why only hit identity and fields are part of the shared contract.
+ */
+function scoreTokenMatches(tokens: string[], terms: string[]): number {
+  let score = 0;
+  for (const token of tokens) {
+    for (const term of terms) {
+      if (token.startsWith(term)) score += 1;
+    }
   }
-  return count;
-}
-
-function makeSnippet(text: string, terms: string[], maxChars: number): string {
-  const lower = text.toLowerCase();
-  let first = -1;
-  for (const term of terms) {
-    const index = lower.indexOf(term);
-    if (index !== -1 && (first === -1 || index < first)) first = index;
-  }
-  if (text.length <= maxChars) return text;
-  const anchor = first === -1 ? 0 : first;
-  const start = Math.max(0, anchor - Math.floor(maxChars / 3));
-  const end = Math.min(text.length, start + maxChars);
-  return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+  return score;
 }
 
 export class InMemoryContentStore implements ContentStore {
@@ -195,7 +182,7 @@ export class InMemorySearchIndex implements SearchIndex {
   }
 
   async search(request: SearchRequest): Promise<{ hits: SearchHit[]; truncated: boolean }> {
-    const terms = Array.from(new Set(tokenize(request.query)));
+    const terms = tokenizeSearchTerms(request.query);
     if (terms.length === 0) return { hits: [], truncated: false };
     const limit = request.limit ?? 8;
     const maxSnippetChars = request.maxSnippetChars ?? 400;
@@ -205,9 +192,7 @@ export class InMemorySearchIndex implements SearchIndex {
       if (chunk.workspaceId !== request.workspaceId) continue;
       if (request.sessionId !== undefined && chunk.sessionId !== request.sessionId) continue;
       if (artifactFilter !== undefined && !artifactFilter.has(chunk.artifactId)) continue;
-      const lower = chunk.text.toLowerCase();
-      let score = 0;
-      for (const term of terms) score += countOccurrences(lower, term);
+      const score = scoreTokenMatches(tokenizeText(chunk.text), terms);
       if (score === 0) continue;
       matches.push({
         chunkId: chunk.id,
@@ -215,7 +200,7 @@ export class InMemorySearchIndex implements SearchIndex {
         ...(chunk.sessionId === undefined ? {} : { sessionId: chunk.sessionId }),
         ordinal: chunk.ordinal,
         score,
-        snippet: makeSnippet(chunk.text, terms, maxSnippetChars),
+        snippet: buildSnippet(chunk.text, terms, maxSnippetChars),
         sourcePath: chunk.sourcePath,
         ...(chunk.start === undefined ? {} : { start: chunk.start }),
         ...(chunk.end === undefined ? {} : { end: chunk.end }),

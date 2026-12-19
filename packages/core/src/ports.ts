@@ -113,6 +113,16 @@ export interface CorePorts {
   clock: Clock;
   ids: IdGenerator;
   describe?: () => BackendDescription | Promise<BackendDescription>;
+  /**
+   * Optional transaction seam. When provided, the core wraps each multi-step mutating
+   * operation (`ingest`, `saveCheckpoint`, `purge`, and the write phase of `analyze`) in one
+   * transaction so content, index, artifact, checkpoint, change and ledger writes commit or
+   * roll back together. The callback must be safe to call re-entrantly (nested calls join
+   * the enclosing transaction). When absent, every port call commits on its own, exactly as
+   * in the Phase 0 in-memory reference. The core never imports a database; only the store
+   * implementation supplies this seam.
+   */
+  transaction?<T>(work: () => Promise<T>): Promise<T>;
 }
 
 export type { AnalysisResult, IngestInput };
