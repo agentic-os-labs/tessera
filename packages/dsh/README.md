@@ -371,7 +371,7 @@ live-only, so old events are never double-counted).
 
 ```sh
 pnpm --filter @agenticos/tessera-dsh typecheck   # ensures core/store/client libs, then tsc --noEmit
-pnpm --filter @agenticos/tessera-dsh test        # 148 tests across 12 files
+pnpm --filter @agenticos/tessera-dsh test        # 149 tests across 12 files
 pnpm --filter @agenticos/tessera-dsh build       # self-contained lib/index.js
 node scripts/check-boundary.mjs                  # core boundary (store/core untouched)
 ```
@@ -388,9 +388,9 @@ runtime import remains in static `from`/`import(...)`/`require(...)` form, if
 Latest lane evidence (worktree base `17cd308`; packaging lane TL-04):
 
 - `pnpm --filter @agenticos/tessera-dsh typecheck` → exit 0.
-- `pnpm --filter @agenticos/tessera-dsh test` → **148 passed / 12 files**
+- `pnpm --filter @agenticos/tessera-dsh test` → **149 passed / 12 files**
   (workspace 16, config 9, tools 27, admin 12, capture 22, resume 15, usage 9,
-  lifecycle 8, build 4, schema-cost 4, package 10, packaging 12).
+  lifecycle 8, build 4, schema-cost 4, package 10, packaging 13).
 - `pnpm --filter @agenticos/tessera-dsh build` → exit 0,
   **278,900-byte** `lib/index.js`; core (12 modules), store-sqlite (12 modules)
   and client (2 modules) inlined; `node:sqlite` builtin preserved; no
@@ -433,7 +433,8 @@ build self-containment; manifest and `cordis.patch.yml` guards.
 `packaging.test.ts` adds the release-metadata guards: locale title/description
 coverage and honesty (tools, data/privacy, schema surface, limits, disabling),
 detail target and the one-image `DETAIL.md` rule, icon/preview self-containment
-plus size/dimension/padding limits, and LICENSE/release-doc checks;
+plus size/dimension/padding limits and WCAG ≥3:1 icon contrast against white
+and the panel backdrop, and LICENSE/release-doc checks;
 `package.test.ts` additionally pins version `0.1.0`/`PLUGIN_VERSION`
 alignment, exports, the packed `files` set and the absence of install scripts.
 
@@ -477,7 +478,7 @@ Ten packed files; `src`, `tests`, `scripts` and `tsconfig.json` are not packed.
 | `./package.json` | `./package.json` | Manifest fallback for title/description/version |
 
 - `files`: `lib`, `cordis.patch.yml`, `locale/*.json`, `docs`, `icon.svg`, `README.md`, `LICENSE` — every runtime and display resource.
-- `prepack`: `node scripts/ensure-deps.mjs && node scripts/build.mjs`. `pnpm pack` builds `lib/index.js` (and missing workspace prerequisites) before packing, so a clean checkout produces a complete tarball. `prepack` is a pack-time script, not an install script: there are no `preinstall`/`install`/`postinstall`/`prepare` hooks, no runtime dependencies and no native modules, so no `pendingBuilds`/`approvedBuilds` are expected.
+- `prepack`: `node scripts/ensure-deps.mjs && node scripts/build.mjs`. `pnpm pack` builds `lib/index.js` (and missing workspace prerequisites) before packing, so a clean checkout after `pnpm install` produces a complete tarball. `prepack` is a pack-time script, not an install script: there are no `preinstall`/`install`/`postinstall`/`prepare` hooks, no runtime dependencies and no native modules, so no `pendingBuilds`/`approvedBuilds` are expected.
 - `private: true` is accepted by pnpm for local directory/tarball installs; nothing is published to npm.
 
 ### Installing in DSH
@@ -514,14 +515,83 @@ Ten packed files; `src`, `tests`, `scripts` and `tsconfig.json` are not packed.
    desktop profile while the Plugin Manager service and Plugins page are live —
    see the recon note, §7.4); use the GUI Plugins page or the CLI fallback if
    the tool is absent. Do not hand-edit the profile's `package.json` or
-   `cordis.patch.yml`.
+   `cordis.patch.yml` to install, select or enable/disable bundles — Plugin
+   Manager / `install_bundle` (or the CLI fallback) owns installation and
+   selection; config overrides for an installed row are separate (see
+   [Changing the row configuration after install](#changing-the-row-configuration-after-install)).
 4. **After install.** Enable the Tessera bundle if it is not enabled
-   automatically; it is listed as **Tessera** in Plugin Manager with the
-   description, icon and detail page. Open a new session: native-root
+   automatically; it is listed as **Tessera** on the Plugins page (Plugin
+   Manager) with the description, icon and detail page. Open a new session: native-root
    `Tool.listTools` should include `ctx_search`, `ctx_get`, `ctx_resume` and no
    `ctx_execute` or admin tools (admin tools only with `adminTools: true`). All
    options live in the `tessera-dsh` row config; the defaults need no
    configuration.
+
+### Changing the row configuration after install
+
+The bundle layer supplies the `tessera-dsh` row defaults from
+`packages/dsh/cordis.patch.yml` (packed into the tarball as
+`cordis.patch.yml`). Two supported ways to change them:
+
+- **Tarball / regular install — override the row in the profile's `cordis.patch.yml`.**
+  Add an id-targeted entry for `tessera-dsh` to the profile's own patch layer
+  (the profile `cordis.patch.yml` is applied after every bundle layer). A
+  patch entry with an `id` and no `insert` targets the existing row and
+  replaces its fields; **`config` is replaced wholesale, never deep-merged**,
+  so restate every field the row needs. The simplest safe form is to copy the
+  full `config` block below and edit what you need. Keys omitted from the
+  override fall back to the adapter's built-in defaults, not to the bundle
+  row's values, so restate every key you rely on — including **both**
+  `remoteUrl` and `remoteToken` for remote mode and any `!!js` environment
+  expressions.
+
+  ```yaml
+  - id: tessera-dsh
+    name: '@agenticos/tessera-dsh'
+    config:
+      captureEnabled: true
+      replaceLargeResults: true
+      captureMinChars: 4000
+      replacePreviewChars: 480
+      excludeTools: []
+      capturePtcNested: false
+      replacePtcNested: false
+      resumeNoteEnabled: true
+      resumeNoteMaxChars: 2000
+      resumeNoteTimeoutMs: 1000
+      adminTools: false
+      execToolEnabled: false
+      ledgerUsage: true
+      ledgerRetrieval: true
+      diagnosticsMax: 200
+      principalId: dsh
+      # Optional keys — uncomment what you need (full table above):
+      # dataDir: !!js process.env.TESSERA_DSH_DATA_DIR || null
+      # workspaceId: ws_example
+      # remoteUrl: http://127.0.0.1:8797
+      # remoteToken: !!js process.env.TESSERA_DSH_TOKEN || null
+      # remoteTimeoutMs: 5000
+      # resumeNotePreamble: 'Tessera resume note for this session.'
+      # resumeNoteOnCompaction: false   # true is refused at activation
+  ```
+
+  The `name` line asserts the existing plugin name (it does not rename the
+  row) and is optional. Keep tokens out of the patch: omit `remoteToken` so
+  the `TESSERA_DSH_TOKEN` fallback applies, or use the `!!js` expression
+  shown. Restart DSH so the new patch layer is composed. If both the profile
+  patch and the bundle layer set `tessera-dsh`, the profile patch wins.
+- **Linked directory install — edit the bundle row.** Edit
+  `packages/dsh/cordis.patch.yml` in the linked checkout, then recompose the
+  profile (call `set_plugin` on the `tessera-dsh` row with `enabled: true`;
+  no restart is needed while HMR is active). If the profile patch also
+  overrides `tessera-dsh`, that higher-priority layer wins.
+
+The "do not hand-edit" rule above concerns **installation, selection and
+enable/disable state** (the profile manifest and bundle selection), which
+Plugin Manager / `install_bundle` owns. A `tessera-dsh` config override in the
+profile patch is the supported way to change settings for an installed
+(tarball) row without touching the installed package files; do not edit the
+tarball's installed copy under the profile's `node_modules`.
 
 **Verified here vs coordinator-owned.** The metadata/locale/detail/icon/preview
 constraints, exports/files, packed file list, MIT LICENSE, build

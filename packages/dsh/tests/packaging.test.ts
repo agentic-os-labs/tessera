@@ -26,6 +26,20 @@ const previewStat = lstatSync(previewPath);
 const detailStat = lstatSync(detailPath);
 const files = manifest.files ?? [];
 
+/** WCAG relative luminance of a `#rrggbb` colour. */
+function luminance(hex: string): number {
+  const channels = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255);
+  const linear = channels.map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+}
+
+/** WCAG contrast ratio between two `#rrggbb` colours. */
+function contrastRatio(a: string, b: string): number {
+  const first = luminance(a);
+  const second = luminance(b);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
 /** Read an XML attribute from a single SVG element string (never matches `rx` for `x`). */
 function attrOf(tag: string, name: string): string | undefined {
   const match = new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(tag);
@@ -126,11 +140,19 @@ describe('locale display metadata (locale/en.json)', () => {
 
   it('describes capability, exact tools/usage, data/privacy, added schema surface, limits and disabling', () => {
     const description = meta.description ?? '';
-    // Capability + where it is enabled/used.
-    expect(description).toMatch(/Plugin Manager/);
+    // Capability + where it is installed/enabled (visible page label: Plugins > Add plugin).
+    expect(description).toMatch(/Plugins page/);
+    expect(description).toMatch(/Plugins > Add plugin/);
+    expect(description).toMatch(/plugin_manager install_bundle/);
+    expect(description).not.toMatch(/Plugin Manager/);
     expect(description).toMatch(/captures large successful text-only tool results/i);
     expect(description).toMatch(/read back exactly/i);
     expect(description).toMatch(/resume note/i);
+    // "this workspace" is defined: workspace comes from the session working directory (or override).
+    expect(description).toMatch(/A workspace is derived from the session's working directory/i);
+    expect(description).toMatch(/workspaceId override/);
+    expect(description).toMatch(/sessions in the same workspace share captured results/i);
+    expect(description).toMatch(/checkpoints stay session-private/i);
     // Exact default and opt-in tool names + absence of ctx_execute.
     for (const tool of ['ctx_search', 'ctx_get', 'ctx_resume', 'ctx_stats', 'ctx_doctor', 'ctx_purge']) {
       expect(description).toContain(tool);
@@ -146,11 +168,16 @@ describe('locale display metadata (locale/en.json)', () => {
     // Data location, privacy and remote mode.
     expect(description).toMatch(/<DSH_HOME>\/data\/tessera-dsh/);
     expect(description).toMatch(/~\/\.dsh\/data\/tessera-dsh/);
+    expect(description).toMatch(/set dataDir or TESSERA_DSH_DATA_DIR/);
     expect(description).toMatch(/Tessera sends no telemetry/i);
     expect(description).toMatch(/unencrypted on disk/i);
     expect(description).toMatch(/remoteUrl and remoteToken/);
     expect(description).toMatch(/TESSERA_DSH_URL and TESSERA_DSH_TOKEN/);
+    expect(description).toMatch(/automatic resume-note checkpoint load on session start\/resume/i);
+    expect(description).toMatch(/usage\/ledger recording go to that Tessera service with the bearer token/i);
     expect(description).toMatch(/bearer token/i);
+    expect(description).toMatch(/never logged or recorded/i);
+    expect(description).toMatch(/local data directory is ignored/i);
     // Honest limits.
     expect(description).toMatch(/at least 4,000 characters/i);
     expect(description).toMatch(/images, files, errors, smaller results/i);
@@ -164,12 +191,16 @@ describe('locale display metadata (locale/en.json)', () => {
     expect(description).toMatch(/not after compaction/i);
     expect(description).toMatch(/estimates/i);
     expect(description).toMatch(/provider-reported usage is recorded separately/i);
+    expect(description).toMatch(/remoteTimeoutMs bounds each request, not a whole tool call/i);
     expect(description).toMatch(/DSH 0\.3\.0 line/);
-    // What disabling changes.
+    // What disabling changes (local vs remote data remains).
     expect(description).toMatch(/Disabling the Tessera bundle stops capture, pointer replacement, resume notes and usage recording/i);
     expect(description).toMatch(/removes its ctx_\* tools/i);
+    expect(description).toMatch(/In local mode, captured content and checkpoints remain on disk/i);
     expect(description).toMatch(/remain on disk/i);
     expect(description).toMatch(/reused if you enable the bundle again/i);
+    expect(description).toMatch(/in remote mode, they remain in the configured Tessera service/i);
+    expect(description).toMatch(/Disabling never deletes stored data/i);
   });
 
   it('contains only valid language-id locale files and no extra template locales', () => {
@@ -281,7 +312,22 @@ describe('icon.svg (original Tessera mark)', () => {
     expect(maxY - minY).toBeLessThanOrEqual(28);
     expect(new Set(boxes.map((box) => box.fill)).size).toBeGreaterThanOrEqual(2);
     // Original artwork uses the Agentic OS Labs Tessera palette (no external assets/attribution needed).
-    expect(new Set(boxes.map((box) => box.fill))).toEqual(new Set(['#238b7b', '#55b8a6', '#5279d8']));
+    expect(new Set(boxes.map((box) => box.fill))).toEqual(new Set(['#238b7b', '#2f9a8a', '#5279d8']));
+  });
+
+  it('keeps every icon tile at >= 3:1 contrast on white and on the preview panel backdrop', () => {
+    // Row-size icons need non-text contrast against both the light page and the light panel.
+    // The previous light teal #55b8a6 measured ~2.4:1 on white; #2f9a8a is the accessible accent.
+    const fills = [...new Set([...icon.matchAll(/<rect\b[^>]*>/g)].map((match) => attrOf(match[0], 'fill') ?? ''))];
+    expect(fills).toEqual(expect.arrayContaining(['#238b7b', '#2f9a8a', '#5279d8']));
+    for (const fill of fills) {
+      expect(fill).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(contrastRatio(fill, '#ffffff')).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(fill, '#f3f5f9')).toBeGreaterThanOrEqual(3);
+    }
+    expect(contrastRatio('#2f9a8a', '#ffffff')).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio('#2f9a8a', '#f3f5f9')).toBeGreaterThanOrEqual(3);
+    expect(icon).not.toContain('#55b8a6');
   });
 });
 
@@ -372,6 +418,14 @@ describe('LICENSE and release docs', () => {
     expect(readme).toMatch(/never falls back/i);
     expect(readme).toMatch(/docs\/DETAIL\.md/);
     expect(readme).toMatch(/icon\.svg/);
+    // Installed-row config overrides: profile cordis.patch.yml (wholesale replace) or linked checkout row;
+    // prepack needs workspace dependencies installed first.
+    expect(readme).toMatch(/Changing the row configuration after install/);
+    expect(readme).toMatch(/replaced wholesale, never deep-merged/i);
+    expect(readme).toMatch(/profile's `cordis\.patch\.yml`/);
+    expect(readme).toMatch(/packages\/dsh\/cordis\.patch\.yml/);
+    expect(readme).toMatch(/clean checkout after `pnpm install`/);
+    expect(readme).toMatch(/Do not hand-edit the profile's `package\.json` or\s+`cordis\.patch\.yml` to install, select or enable\/disable bundles/i);
     expect(readme).not.toMatch(/not added by this lane|Package metadata\/detail\/icon\/locale and the release version are TL-04/i);
   });
 });

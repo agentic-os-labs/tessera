@@ -26,7 +26,7 @@
   <rect x="378" y="54" width="214" height="92" rx="16" fill="#ffffff" stroke="#5279d8" stroke-width="2.5"/>
   <g>
     <rect x="396" y="89" width="8" height="8" rx="2.2" fill="#238b7b"/>
-    <rect x="406" y="89" width="8" height="8" rx="2.2" fill="#55b8a6"/>
+    <rect x="406" y="89" width="8" height="8" rx="2.2" fill="#2f9a8a"/>
     <rect x="396" y="99" width="8" height="8" rx="2.2" fill="#5279d8"/>
     <rect x="406" y="99" width="8" height="8" rx="2.2" fill="#5279d8"/>
   </g>
@@ -47,7 +47,7 @@
   <rect x="378" y="176" width="214" height="70" rx="16" fill="#ffffff" stroke="#b7c3d2" stroke-width="2"/>
   <g>
     <rect x="396" y="194" width="14" height="14" rx="3.4" fill="#238b7b"/>
-    <rect x="414" y="194" width="14" height="14" rx="3.4" fill="#55b8a6"/>
+    <rect x="414" y="194" width="14" height="14" rx="3.4" fill="#2f9a8a"/>
     <rect x="396" y="212" width="14" height="14" rx="3.4" fill="#5279d8"/>
     <rect x="414" y="212" width="14" height="14" rx="3.4" fill="#5279d8"/>
   </g>
