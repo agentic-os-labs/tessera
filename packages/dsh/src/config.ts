@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 export const PLUGIN_NAME = 'tessera-dsh';
 export const PACKAGE_NAME = '@agenticos/tessera-dsh';
 /** Kept in sync with package.json by the release lane. */
-export const PLUGIN_VERSION = '0.0.1';
+export const PLUGIN_VERSION = '0.1.0';
 
 export const DEFAULT_PRINCIPAL_ID = 'dsh';
 export const DEFAULT_DATA_DIR_OWNER = 'tessera-dsh';

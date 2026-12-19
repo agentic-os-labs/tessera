@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { PLUGIN_VERSION } from '../src/config.js';
 
 const manifestUrl = new URL('../package.json', import.meta.url);
 const manifest = JSON.parse(readFileSync(fileURLToPath(manifestUrl), 'utf8')) as Record<string, any>;
 const patchUrl = new URL('../cordis.patch.yml', import.meta.url);
 const patch = readFileSync(fileURLToPath(patchUrl), 'utf8');
+
+const EXPECTED_FILES = ['lib', 'cordis.patch.yml', 'locale/*.json', 'docs', 'icon.svg', 'README.md', 'LICENSE'];
+const INSTALL_LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare'];
 
 describe('package manifest guard', () => {
   it('pins engines.dsh to the current 0.3.0 line only (no 0.1/0.2 back-support)', () => {
@@ -22,12 +26,11 @@ describe('package manifest guard', () => {
     expect(manifest.private).toBe(true);
     expect(manifest.type).toBe('module');
     expect(manifest.license).toBe('MIT');
+    expect(manifest.author).toBe('Agentic OS Labs');
     expect(typeof manifest.description).toBe('string');
     expect(manifest.description).toMatch(/Tessera Local DSH adapter/i);
     expect(manifest.description).not.toMatch(/probe/i);
     expect(manifest.dsh?.bundle?.patch).toBe('./cordis.patch.yml');
-    expect(manifest.exports?.['.']).toBe('./lib/index.js');
-    expect(manifest.files).toEqual(expect.arrayContaining(['lib', 'cordis.patch.yml', 'README.md']));
     expect(manifest.dependencies).toBeUndefined();
     expect(manifest.optionalDependencies).toBeUndefined();
     expect(manifest.peerDependencies).toBeUndefined();
@@ -35,6 +38,52 @@ describe('package manifest guard', () => {
     expect(manifest.scripts?.build).toContain('scripts/build.mjs');
     expect(manifest.scripts?.typecheck).toContain('tsc -p tsconfig.json --noEmit');
     expect(manifest.scripts?.test).toContain('vitest run');
+  });
+
+  it('declares the 0.1.0 release version and keeps it aligned with the runtime-reported PLUGIN_VERSION', () => {
+    // ctx_doctor and the plugin/apply log report PLUGIN_VERSION; it must not drift
+    // from the package version shown by Plugin Manager (version 0.1.0 = first local edition).
+    expect(manifest.version).toBe('0.1.0');
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(PLUGIN_VERSION).toBe(manifest.version);
+  });
+
+  it('exports the runtime entry, locale resources, icon and package.json', () => {
+    expect(manifest.exports).toEqual({
+      '.': './lib/index.js',
+      './locale/*.json': './locale/*.json',
+      './icon': './icon.svg',
+      './package.json': './package.json',
+    });
+    const exported = Object.values(manifest.exports as Record<string, string>);
+    expect(exported).toContain('./lib/index.js');
+    expect(exported).toContain('./locale/*.json');
+    expect(exported).toContain('./icon.svg');
+    expect(exported).toContain('./package.json');
+  });
+
+  it('packs runtime, patch, locale, docs, icon, README and LICENSE through files', () => {
+    expect(manifest.files).toBeDefined();
+    expect(Array.isArray(manifest.files)).toBe(true);
+    expect([...manifest.files].sort()).toEqual([...EXPECTED_FILES].sort());
+    expect(manifest.files).toEqual(expect.arrayContaining(EXPECTED_FILES));
+    // The tarball is an installable bundle, not a source checkout: no src/tests/scripts.
+    for (const devOnly of ['src', 'tests', 'scripts', 'tsconfig.json']) {
+      expect(manifest.files).not.toContain(devOnly);
+    }
+    // The detail document and its preview live under docs/ (covered by the "docs" entry).
+    expect(manifest.files).toContain('docs');
+    expect(manifest.files).toContain('icon.svg');
+  });
+
+  it('has no install lifecycle scripts and builds the self-contained bundle before packing', () => {
+    for (const script of INSTALL_LIFECYCLE_SCRIPTS) {
+      expect(manifest.scripts?.[script]).toBeUndefined();
+    }
+    expect(manifest.scripts?.prepack).toContain('scripts/ensure-deps.mjs');
+    expect(manifest.scripts?.prepack).toContain('scripts/build.mjs');
+    // No registry/install-time hooks at all beyond build/typecheck/test/prepack.
+    expect(Object.keys(manifest.scripts ?? {}).sort()).toEqual(['build', 'prepack', 'test', 'typecheck']);
   });
 
   it('keeps core, store-sqlite and client as build-time workspace devDependencies only', () => {
