@@ -48,6 +48,9 @@ importers:
       '@agenticos/tessera-core':
         specifier: workspace:*
         version: link:../core
+      '@agenticos/tessera-store-sqlite':
+        specifier: workspace:*
+        version: link:../store-sqlite
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5

@@ -1,506 +1,429 @@
-# @agenticos/tessera-dsh
+# @agenticos/tessera-dsh — Tessera Local DSH adapter
 
-Phase 0 feasibility probe for the DeepSeek Harness (DSH) adapter of Tessera.
-It is a **host-only** DSH bundle that proves the core dependency, tool
-registration, and tool/agent hook behavior without touching the regular
-desktop profile.
+Production DeepSeek Harness adapter for **Tessera Local** (Phase 2 / TL-03): it
+captures large successful tool results into a durable, searchable workspace
+store, replaces oversized results with a strictly bounded pointer after
+verified storage, restores session checkpoints as a bounded resume note, and
+records honest usage and retrieval facts.
 
-Target harness line: **DSH 0.3.0** (current runtime verified against
-`0.3.0-rc.4`; `engines.dsh: ^0.3.0-rc.3`). The range accepts `0.3.0-rc.3`,
-`0.3.0-rc.4`, `0.3.0`, and `0.3.x`; it rejects `0.1.x`/`0.2.x` and `0.4.0`.
-DSH's own compatibility evaluator
-(`dsh-app-boot/src/plugin-compatibility.ts`) evaluates `engines.dsh` with
-`semver.satisfies(runtimeVersion, range, { includePrerelease: true })`; the
-narrow range was verified against that rule and by `dsh plugin add` on
-0.3.0-rc.4. There is no back-support to the 0.1/0.2 lines.
+- **Host:** DSH 0.3.0 line only (`engines.dsh: ^0.3.0-rc.3`; design verified
+  against DSH 0.3.0-rc.4). No 0.1/0.2 support.
+- **Package / row name:** `@agenticos/tessera-dsh`, Cordis row id `tessera-dsh`.
+- **Bundle:** one self-contained host-only ESM entry (`lib/index.js`) with
+  Tessera Core, `@agenticos/tessera-store-sqlite` and
+  `@agenticos/tessera-client` inlined. No `@agenticos/*` or `@deepseek-ai/*`
+  runtime import remains; `node:sqlite` stays a host builtin. No runtime
+  dependencies, no install scripts, no native modules.
+- **Default data location:** `<DSH_HOME>/data/tessera-dsh` (DSH `data`
+  category; local, durable, no telemetry).
+- **Contract/decisions record:** [`docs/dsh-adapter.md`](../../docs/dsh-adapter.md).
 
-**Live verification (2026-12-18):** W-P01…W-P07 all passed on DSH 0.3.0-rc.4
-from merged `main` `ddc2875` (isolated `%TEMP%` `DSH_HOME`, mock LLM only,
-loopback service): rc.4 baseline, resume-note injection, remote + PTC
-replacement, execution-tool refusal, DSH state path, schema-cost delta, and
-remote failure edges. Raw evidence:
-[`docs/probe/evidence/followup-rc4/`](../../docs/probe/evidence/followup-rc4/README.md).
-The original rc.3 runs are recorded in `docs/probe/dsh-probe-findings.md`.
+> **Probe history.** This package started as the Phase 0 DSH probe
+> (`tessera_probe`, `tessera_probe_report`, JSONL observation files under
+> `state/tessera-dsh-probe`). Phase 0 evidence lives in
+> [`docs/probe/`](../../docs/probe/) and the Agentic OS walk docs; it remains
+> historical. The probe tools, observation config, prepended observers and
+> PTC dispatch-log observer are **removed from the production surface** (D15,
+> D2, D3). `tessera_probe`/`tessera_probe_report` are never registered.
 
-This is a disposable Phase 0 probe fixture. It intentionally ships no
-locale, icon, or detail-document resources (the host-plugin display metadata
-checklist allows that for a test fixture), so it is not intended as a
-publishable Plugin Manager entry; it is installed into an isolated test
-profile through the DSH CLI (`dsh plugin ... add`) or a local directory link.
+## Tools
 
-## What it does
+Registered by default (3 tools; no admin tool schema cost when off):
 
-- Bundles the compiled `@agenticos/tessera-core` (`packages/core/lib`) and
-  `@agenticos/tessera-client` (`packages/client/lib`) into `lib/index.js`, so
-  installing this package directory into a DSH profile does not need a
-  workspace link, a published package, or runtime dependencies. Both are
-  build-time devDependencies only.
-- Supports two interchangeable `Tessera` implementations behind the probe:
-  - **local (default):** `createInMemoryTessera()` from
-    `@agenticos/tessera-core`;
-  - **remote (optional):** `createRemoteTessera()` from
-    `@agenticos/tessera-client`, calling the versioned HTTP service at
-    `remoteUrl` with `remoteToken`.
-- Registers two native tools (and never an execution tool):
-  - `tessera_probe` — runs a real `ingest` + `search` through the selected
-    implementation (local core or remote service), returns `coreMode`
-    (`local`/`remote`), `remoteUrl`, artifact id / searchable flag / hit
-    count, and can append `padChars` of filler to its rendered output to
-    exercise DSH result retention. `fail: true` throws an intentional error.
-  - `tessera_probe_report` — returns counts by hook, recent observation
-    events, spill observations, resume-note injection outcomes, result
-    replacement outcomes, the execution decision, and probe tool schema cost
-    estimates.
-- Registers exception-safe listeners:
-  - `tools/pre-execute` — records request and decision; always returns
-    `next()` unchanged (the probe never adds a denial or approval).
-  - `tools/post-execute` — records tool name, `isError`, content block
-    types/lengths, and spill-notice flags. Observe-only by default. When
-    `replaceLargeResults` is enabled, the **default** listener ingests a
-    successful text-only result through the selected core and, only after
-    ingest + read-back verification succeeds, returns a bounded
-    pointer/preview as `content`; any failure returns the original decision
-    unchanged (fail-open). `value` is never replaced. Registered both normally
-    and with `{ prepend: true }` (the prepended observer is observe-only).
-  - `tools/ptc-dispatch-log` — records the `run_code` sub-dispatch log copy
-    shape; returns `next()` content unchanged. Also registered normally and
-    prepended.
-  - `tools/result` — records the authoritative final result (the reliable
-    place to see the spill-bounded model-facing content).
-  - `agent/created` — records agent id, source (`startup`/`resume`/`clear`/
-    `compact`), and session id; never throws. When `injectResumeNote` is
-    enabled, it also queues one bounded user-role notice through
-    `Agent.inject`, deduplicated per agent id within one plugin
-    instance/process (cross-process duplicates are not prevented); a failure
-    is recorded and never fails agent creation.
-- Defaults stay observe-only: replacement and resume-note injection are
-  config-gated and default `false`. The probe never blocks a tool call and
-  never registers an execution tool (P-04 decision, below).
-- Persists observations to a JSONL file. Recording is best-effort: an
-  unwritable directory never fails a tool call or agent creation; records
-  stay in memory and `tessera_probe_report` still reads them.
+| Tool | Purpose | Parameters (bounds) | Output |
+|---|---|---|---|
+| `ctx_search` | Bounded workspace/session search over captured results. | `query` (required, 1–2000 chars), `limit` (1–20, default 8), `maxSnippetChars` (80–1200, default 400), `scope` (`workspace` default / `session`). No `tool` filter in v1 (D13). | `{ok, workspaceId, query, scope, hitCount, truncated, estimatedTokens, hits[]}` where a hit has `artifactId`, `snippet`, `location` (`blocks[n]`), code-point `start`/`end`, `tool`, `callId`, `sessionId`, `createdAt`, `score`. Rendered text is capped at 6,000 chars by dropping trailing hits and setting `truncated: true`; snippets are never full content. |
+| `ctx_get` | Recover a captured artifact (pointer recovery + evidence paging). | `artifactId` (required), `blockIndex` (≥0, default 0), `offset` (≥0, default 0), `maxChars` (500–16000, default 4000). **Offsets and `maxChars` are Unicode code points** (D12). | `{ok, artifactId, workspaceId, tool, callId, sessionId, createdAt, blockIndex, blockType: text|data|binary, offset, endOffset, totalChars, totalBlocks, text, truncated, nextOffset?, mediaType?, byteSize?, name?}`. Data blocks return pretty-printed JSON; binary blocks return reference metadata only (no bytes); `nextOffset` is present only when more content exists. |
+| `ctx_resume` | Save / load / list **this session's** checkpoint. | `action: save|load|list` (required); optional `title` (≤200), `items` (save: 1–100 items, `kind` ∈ goal/decision/fact/next-step/open-question, `text` ≤2000, optional `id` ≤64, optional `evidence` ≤8 refs each with `artifactId`, `blockIndex`, `start`, `end`, `note` ≤500), `expectedRevision` (≥0), `maxChars` (500–16000, default 6000), `includeEvidence` (bool, default true). | Single object schema: save returns `{ok, action:'save', checkpointId, revision, title?, itemCount, totalChars, updatedAt}`; load returns `{ok, action:'load', found, checkpointId?, revision?, title?, itemCount?, totalChars?, updatedAt?, items?, truncated?, omittedItems?, evidenceOmitted?}`; list returns item previews (≤160 chars) + `charCount` for the **latest** checkpoint (D8; no history). |
 
-## Build, typecheck, test
+Model arguments can **never** choose another workspace or session: `ctx_search`
+`scope: 'session'` resolves to the caller's own session; `ctx_resume` always
+uses `{workspaceId, sessionId: agent.id}`; unknown `sessionId`/`workspaceId`
+properties are rejected. `ctx_resume` has **no delete/clear** action (core has
+no checkpoint delete).
 
-```powershell
-cd C:\Workspace\agenticos\tessera
-pnpm install --filter @agenticos/tessera-dsh
-pnpm --filter @agenticos/tessera-dsh typecheck
-pnpm --filter @agenticos/tessera-dsh test
-pnpm --filter @agenticos/tessera-dsh build
-```
+Opt-in admin tools — registered only with `adminTools: true` (D6):
 
-`build` runs `scripts/build.mjs` (esbuild) and checks that:
-
-1. `packages/core/lib/*.js` and `packages/client/lib/*.js` were bundled into
-   `lib/index.js`;
-2. `lib/index.js` has no remaining `@agenticos/tessera-core`,
-   `@agenticos/tessera-client`, or `@agenticos/tessera-service` runtime import;
-3. the output exports `name`, `inject`, and `apply`.
-
-`lib/` is generated and git-ignored; run `build` before installing the
-package into a profile. `scripts/build.mjs` requires `packages/core/lib` and
-`packages/client/lib` to exist (`pnpm --filter @agenticos/tessera-core build`
-and `pnpm --filter @agenticos/tessera-client build`).
-
-Environment note: esbuild `0.25.12` could not write output files in the
-development environment (`Failed to write to output file ... Access is
-denied`, even under `%TEMP%`); esbuild `0.28.2` works, so the devDependency is
-`^0.28.0`.
-
-## Install into an isolated test profile only
-
-Never install into the regular `desktop` profile for probe work. Point
-`DSH_HOME` at a temporary directory and use the CLI's `plugin` command; it
-links the local package and adds `@agenticos/tessera-dsh` to
-`dsh.profile.bundles`.
-
-```powershell
-$root = Join-Path $env:TEMP 'tessera-dsh-probe'
-$env:DSH_HOME = Join-Path $root 'dsh-home'
-New-Item -ItemType Directory -Force -Path $env:DSH_HOME | Out-Null
-
-# Create a throwaway profile from the shipped headless template.
-dsh --profile probe --from-default-profile headless --dump-config > $null
-
-# Link this package and add it to the profile's bundle list.
-dsh plugin --profile probe add (Resolve-Path .\packages\dsh).Path
-
-# Verify composition.
-dsh --profile probe --dump-config | Select-String -Pattern 'tessera-dsh-probe' -Context 0,8
-```
-
-The row comes from this package's `cordis.patch.yml`:
-
-```yaml
-- insert:
-    - id: tessera-dsh-probe
-      name: '@agenticos/tessera-dsh'
-      config:
-        captureArguments: true
-        observeOuter: true
-        observeResult: true
-```
-
-## Run a real headless probe with a local mock LLM
-
-The live probe in `docs/probe/dsh-probe-findings.md` used a local
-OpenAI-compatible mock server so no credentials or paid services were
-needed. It is included for reproduction:
-
-```powershell
-# Terminal 1: local mock provider (no external requests)
-$env:MOCK_LLM_PORT = '17991'
-$env:MOCK_LLM_LOG = Join-Path $root 'mock-llm-requests.jsonl'
-node .\packages\dsh\scripts\mock-llm-server.mjs
-
-# Terminal 2: headless agent using the mock provider and probe bundle
-$env:DSH_HOME = Join-Path $root 'dsh-home'
-$env:TESSERA_PROBE_DIR = Join-Path $root 'probe-data'
-$env:TESSERA_PROBE_LLM_KEY = 'probe-dummy-key'   # dummy: local mock only
-$patch = (Resolve-Path .\docs\probe\evidence\configs\mock-profile.patch.yml).Path
-dsh --profile probe --patch $patch --json "Run the Tessera probe and report the result."
-```
-
-`mock-profile.patch.yml` points the `llm-pi-ai` provider at
-`http://127.0.0.1:17991/v1` and sets `agent-default-model`; it is a `--patch`
-overlay and is never written into the regular profile. The mock's default
-plan calls `tessera_probe` (with `padChars: 60000`), then
-`tessera_probe_report`, then answers.
-
-For the PTC (`run_code`) path, use a second mock on port `17992` with
-`MOCK_LLM_PLAN` set to `docs/probe/evidence/configs/ptc-plan.json`, and
-`--patch ...\docs\probe\evidence\configs\ptc-profile.patch.yml` (disables
-`tool-registry-native`, enables `tool-registry-ptc`; the headless template
-disables PTC by default).
-
-The mock log records the offered tool names, the model-visible tool result
-size, and — for P-06 — the exact serialized schema size of every offered tool
-(`toolSchemaTotalChars`, `toolSchemaTotalBytes`,
-`toolSchemaTotalEstimatedTokens`, `probeToolSchemas`). Token figures are the
-documented `ceil(UTF-8 bytes / 4)` estimate; chars and bytes are exact.
-
-## Remote mode (Tessera service hello path)
-
-Local core mode is the default and is unchanged when neither remote setting
-is present. To call the Tessera HTTP service instead, set both the URL and
-token (row config or environment):
-
-| Config | Environment | Meaning |
+| Tool | Purpose | Safety |
 |---|---|---|
-| `remoteUrl` | `TESSERA_PROBE_URL` | Absolute service base URL, e.g. `http://127.0.0.1:8797` |
-| `remoteToken` | `TESSERA_PROBE_TOKEN` | Bearer token; never written to observations, reports, or tool output |
+| `ctx_stats` | Workspace or session counts, bytes, **estimated** avoided/retrieval tokens, and actual provider-reported usage (`stats` aggregates `inputTokens/outputTokens/cacheReadTokens/cacheWriteTokens`). Optional `since`/`until` ISO-8601 timestamps filter ledger-derived counts. | Read-only; never writes ledger entries. Estimates are labelled as estimates; only `usage` is actual. |
+| `ctx_doctor` | Adapter config, registered tools, capture/resume settings, workspace resolution, core doctor checks, local store diagnostics (or remote health), bounded diagnostics counters and recent events (10 by default, up to 50 with `verbose: true`). | Never throws for store/remote unavailability: returns `ok: false` with reasons. No content/secrets in events. |
+| `ctx_purge` | Purge artifacts by `artifactIds` (1–100), `before` (ISO timestamp), or `everything: true` (alone). | **Dry run by default.** A real purge requires **both** `dryRun: false` and `confirm: true`; otherwise the call is forced to a dry run and says why. Workspace-scoped; checkpoints and DSH session logs are never touched. Core writes `purged` ledger entries; the adapter adds none. |
 
-Config values win over environment values independently. Both must resolve to
-non-empty strings; if only one half is present the probe stays on the local
-core, records a `remoteWarning` in `plugin/apply`, and reports `coreMode:
-local`. An invalid URL or empty token when both are present fails plugin
-activation with `TesseraError` from `createRemoteTessera`. The token is a
-separate option and is never included in the recorded `remoteUrl`.
+**No `ctx_execute`.** `execToolEnabled` defaults `false`; `true` is refused at
+activation before anything is opened or registered (`P-04`, D10). No unconfined
+execution path exists; a future `ctx_execute` must resolve the DSH session
+sandbox policy and run only through `ctx.sandbox.confine` (or the confined PTC
+runtime).
 
-The probe's `tessera_probe` then runs the same `ingest` + `search` through
-`createRemoteTessera`; the service workspace is `ws_dsh_probe`, `sessionId`
-is the DSH agent/session id, `principalId` is `dsh_probe`, and `source` is
-`{ kind: 'tool', name: 'tessera_probe', callId }`. The returned
-`artifactId` can be verified directly with the service's `search`/`get`
-operations.
-
-Remote failures are typed: `createRemoteTessera` reconstructs service error
-envelopes (`FORBIDDEN`, `UNAVAILABLE`, ...) and maps network/timeout failures
-to `TesseraError('UNAVAILABLE', retryable: true)`. The probe records
-`errorName`, `errorCode`, and `retryable` on the `tool/execute` exit
-observation and rethrows the typed error as a normal DSH tool failure. Hook
-listeners keep working and replacement fails open (original result kept).
-
-The probe wires its own short per-request budget (`remoteTimeoutMs`, default
-**5000 ms**) into `createRemoteTessera` so a hanging service cannot hold the
-host tool result for the client's 30 s default. Each probe operation makes two
-requests — `tessera_probe`: ingest + search; replacement: ingest + read-back
-`get` — so the worst-case stall is about **2× `remoteTimeoutMs`** (≈10 s with
-the default). A read-back failure is recorded as `verification-failed` with
-typed `recoveryError*` fields, and replacement still returns the original
-result.
-
-Reproduction (isolated profile; uses the test-only token in the findings):
-
-```powershell
-# Terminal 1: local Tessera service
-cd C:\Workspace\agenticos\tessera
-$env:TESSERA_TOKEN = 'tessera-probe-test-token'   # test-only value
-$env:TESSERA_PORT = '8797'
-node .\packages\service\lib\cli.js
-
-# Terminal 2: mock LLM, then headless DSH in remote mode
-$root = Join-Path $env:TEMP 'tessera-dsh-probe'
-$env:DSH_HOME = Join-Path $root 'dsh-home'
-$env:TESSERA_PROBE_DIR = Join-Path $root 'run4-remote'
-$env:TESSERA_PROBE_LLM_KEY = 'probe-dummy-key'
-$env:TESSERA_PROBE_URL = 'http://127.0.0.1:8797'
-$env:TESSERA_PROBE_TOKEN = 'tessera-probe-test-token'
-$patch = (Resolve-Path .\docs\probe\evidence\configs\mock-profile.patch.yml).Path
-dsh --profile probe --patch $patch --json "Call tessera_probe and tessera_probe_report."
-```
-
-The original live remote run and direct service verification are recorded in
-`docs/probe/dsh-probe-findings.md` and `docs/probe/evidence/remote-run-*`; the
-rc.4 follow-up remote walks (W-P01 remote, W-P03 remote replacement, W-P07
-PTC+remote / wrong token / unreachable) are in
-[`docs/probe/evidence/followup-rc4/`](../../docs/probe/evidence/followup-rc4/README.md).
+All tools declare `host: 'independent'` (they touch no execution host), use
+plain JSON schemas inside DSH's enforced subset, and validate their own
+arguments (DSH does not argument-validate raw definitions). Wrong types,
+unknown keys, invalid enums/indices and item/total bounds fail with a typed
+`INVALID_ARGUMENT` error naming the field; only the documented numeric bounds
+(`limit`, `maxSnippetChars`, `maxChars`) are clamped. Every tool has
+`output: { schema, render }`: `render` is the bounded model-facing text; `value`
+is the canonical structured value PTC programs consume. Tools are automatically
+PTC bindings.
 
 ## Configuration
 
-Row config or environment:
+Flat keys in the `cordis.patch.yml` row (defaults shown). Config is validated
+raw in `apply` (no native Schemastery `Config`; D7): an explicitly invalid value
+fails activation with a message naming the key, while `null`/`undefined` means
+"unset → default". **Unknown keys** (including removed probe keys) are warned
+about and shown by `ctx_doctor` (`unknownKeys=…`) but never fail activation.
 
-| Option | Default | Meaning |
+| Key | Default | Bounds / semantics |
 |---|---|---|
-| `observationDir` | `$TESSERA_PROBE_DIR`, else `<DSH_HOME>/state/tessera-dsh-probe` (`~/.dsh/state/tessera-dsh-probe` when `DSH_HOME` is unset) | Directory for the JSONL file. Resolved to an absolute path. |
-| `fileName` | `observations.jsonl` | Plain file name inside `observationDir`; invalid names fall back to the default. |
-| `captureArguments` | `true` | Record a truncated pre-execute argument preview and argument keys. Set `false` to omit argument content. |
-| `observeOuter` | `true` | Also register `{ prepend: true }` observers for `tools/post-execute` and `tools/ptc-dispatch-log`. |
-| `observeResult` | `true` | Register the `tools/result` final-result observer. |
-| `maxPreviewChars` | `160` (40–2000) | Preview/tail truncation length. |
-| `maxRecords` | `5000` (100–100000) | In-memory ring capacity; older records are dropped from memory only (the JSONL file keeps them). |
-| `remoteUrl` | `$TESSERA_PROBE_URL`, else none | Optional remote service base URL; requires `remoteToken`. |
-| `remoteToken` | `$TESSERA_PROBE_TOKEN`, else none | Optional bearer token; never recorded. |
-| `remoteTimeoutMs` | `5000` (250–60000) | Per-request timeout wired into the remote client (`RemoteCoreOptions.timeoutMs`). Worst-case stall is about 2× this value (tool: ingest + search; replacement: ingest + read-back `get`). |
-| `injectResumeNote` | `false` | Queue a bounded resume note via `Agent.inject` on `agent/created` (deduplicated per agent id within one plugin instance/process; failure isolated). |
-| `resumeNoteText` | built-in note | Note text; trimmed and bounded to 4000 chars (blank uses the default). |
-| `replaceLargeResults` | `false` | Ingest an oversized successful text-only result and return a bounded pointer/preview after ingest + read-back verify; fail-open, never replaces `value`. |
-| `replaceMinChars` | `4000` (500–1000000) | Minimum total text characters for replacement. |
-| `replacePreviewChars` | `480` (80–4000) | Preview length embedded in the returned pointer; the whole pointer block is capped at `replacePreviewChars + 1024`. |
-| `replaceToolNames` | all tools | Tool names eligible for replacement. Omitted/null = every tool; an explicit list restricts to those names; `[]` or only blank names = **none**. |
-| `execToolEnabled` | `false` | P-04 privileged opt-in. `true` is **refused** at activation; no execution tool is ever registered. |
+| `workspaceId` | `null` | Optional fixed workspace override (non-empty, ≤96 chars) for every session; bypasses cwd mapping. No env fallback (D11). |
+| `principalId` | `'dsh'` | Provenance only (non-empty, ≤64), not a DSH account identity. |
+| `dataDir` | `<DSH_HOME>/data/tessera-dsh` | Local store directory (config > `TESSERA_DSH_DATA_DIR` > default). `~` expanded; resolved absolute. Ignored in remote mode. Mirrors DSH's data category (D4). |
+| `remoteUrl` / `remoteToken` | `null` / `null` | Remote mode only when **both** are present (config wins per field over `TESSERA_DSH_URL` / `TESSERA_DSH_TOKEN`). URL must be absolute `http(s)`, without credentials/query/fragment. Token must be a single non-empty token (≤8192) and is **never** logged, recorded or returned. Half configuration warns and keeps local mode. |
+| `remoteTimeoutMs` | `5000` | Per remote request, 250–60000. Worst-case tool stall ≈ 2× (search/get + awaited ledger record); capture ≈ 2× (ingest + read-back; its ledger write is background); resume note ≈ 1× (its ledger write is background). |
+| `captureEnabled` | `true` | Ingest eligible large successful text results (D1). `false` = fully off (no ingest, no replace, no ledger). |
+| `replaceLargeResults` | `true` | Return a verified bounded pointer; requires `captureEnabled`. `false` = capture-only/observe mode (DSH spill still bounds the visible result). |
+| `captureMinChars` | `4000` | 500–1,000,000; applies to capture and replacement eligibility (`totalChars >= captureMinChars`). |
+| `replacePreviewChars` | `480` | 80–4000; pointer preview bound. Whole pointer is capped at `previewChars + 1024` chars. |
+| `excludeTools` | `[]` | Additional exact-name exclusions (≤64 names, each ≤128 chars). Own `ctx_*` tools and `run_code` are **always** excluded regardless of config (D2). No allowlist mode in v1. |
+| `capturePtcNested` | `false` | Opt-in capture of nested PTC results (D3). Default: nested PTC results pass through untouched. |
+| `replacePtcNested` | `false` | Opt-in replacement of nested PTC `content` (requires `capturePtcNested: true`); never touches `value`. Default: pass through. |
+| `resumeNoteEnabled` | `true` | Inject a bounded checkpoint-derived note on `agent/created` (D1/D9). |
+| `resumeNoteMaxChars` | `2000` | 200–4000; whole note bound (UTF-16 code units). |
+| `resumeNoteTimeoutMs` | `1000` | 50–5000; bounds the checkpoint load inside the serial `agent/created` hook. |
+| `resumeNotePreamble` | built-in (`Tessera resume note for this session.`) | Optional first-line override (≤200 chars). |
+| `resumeNoteOnCompaction` | `false` | **Not implemented in v1 (D9).** `false` is accepted; `true` is refused at activation with a clear message (no dedicated post-compaction injection path in shipped DSH). |
+| `adminTools` | `false` | `true` registers `ctx_stats`, `ctx_doctor`, `ctx_purge`; off adds no schema cost. |
+| `execToolEnabled` | `false` | `true` is refused at activation (P-04/D10); `ctx_execute` is never registered. |
+| `ledgerUsage` | `true` | Write `usage` ledger entries from provider-reported session events. |
+| `ledgerRetrieval` | `true` | Write adapter retrieval/capture ledger entries (`search`, `retrieved`, `replaced`, `fallback`, `error`). Core entries (`captured`, `deduplicated`, `checkpoint-saved`, `purged`) are always written by the core. |
+| `diagnosticsMax` | `200` | 100–1000; in-memory diagnostics ring capacity for `ctx_doctor` (content-free). |
 
-### Persistence
+Deferred/omitted in v1 (recorded in the ledger): `dshSpillMaxInlineTokens`
+(unknown-key warning; replaced calls record `dshSpillBaseline: null`),
+`resumeNoteOnCompaction: true` (refused), and a `ctx_repair` tool (store
+`repair()` is available from `@agenticos/tessera-store-sqlite` for offline
+maintenance and is not exposed as a model tool).
 
-Observations are one JSON object per line in `<observationDir>/<fileName>`.
-The default directory follows DSH's state category layout:
-`<DSH_HOME>/state/tessera-dsh-probe` (mirroring
-`dshPath({ category: 'state' }, 'tessera-dsh-probe')` from
-`@deepseek-ai/dsh-home-paths`; `DSH_HOME` defaults to `~/.dsh`). The
-self-contained bundle does not import `@deepseek-ai/*`, so it applies the same
-resolution rule locally. `observationDir` and `TESSERA_PROBE_DIR` remain
-explicit higher-precedence overrides, and `plugin/apply` records
-`observationDirSource` (`config`/`env`/`dsh-state`) plus the resolved path.
-No writes happen outside the configured directory or the isolated DSH home.
+Environment fallbacks: `TESSERA_DSH_DATA_DIR`, `TESSERA_DSH_URL`,
+`TESSERA_DSH_TOKEN`. `DSH_HOME` (explicit path, `~` expanded, empty/whitespace
+= unset, else `~/.dsh`) determines the default data directory. No environment
+variable is read for workspace identity.
 
-Sequence numbers are monotonic per plugin instance. The report tool reads
-the in-memory ring plus the persisted file's line count; `fileLines` and
-`total` match when writes succeed and no records were dropped.
+## What gets captured and replaced
 
-### Spill detection
+Automatic capture runs in the **default** `tools/post-execute` listener, after
+`decision = await next()`, which sees the raw pre-spill result in DSH 0.3.0.
+DSH's spill policy is composed outside the plugin and bounds
+`decision.content ?? result.content` after `next()` returns; a returned pointer
+is far under any spill budget and passes through unchanged. If spill instead ran
+before the adapter (composed profile order), the result already carries a spill
+notice; the adapter detects it and **refuses to capture** the incomplete text.
 
-The probe recognizes the DSH spill notice text convention (from
-`@deepseek-ai/dsh-spill-policy/src/notice.ts`), e.g.
-`(Omitted 10308 bytes. Full formatted result stored at: <locator>. <hint>)`.
-It is a text heuristic, not proof of origin. In the live rc.3 runs and the
-coordinator's rc.4 walks (W-P01, W-P03), the post-execute observers saw the raw
-60,000-character content (`firstTextHasSpillNotice: false`), while with
-replacement off `tools/result` and the next model request saw the bounded
-49,932-character content (spill notice true); with replacement on (W-P03) the
-995-char pointer reached the model with no spill. The spill policy is prepended
-before this bundle and bounds after calling `next()`; this bundle's own
-`{ prepend: true }` listeners sit inside it. See the findings document for the
-exact evidence.
+Skip (original decision returned unchanged) when any of:
 
-## Result replacement (P-03)
+1. `decision.kind !== 'accept'` (block/other policy wins);
+2. the decision already has its own `content` or `value` (another policy replaced it);
+3. `result.isError === true`;
+4. the tool is `run_code`, an own `ctx_*` tool (hard-excluded; D2), or listed in `excludeTools`;
+5. the call is a nested PTC program call (`exec.parent !== undefined`) unless `capturePtcNested: true` (D3);
+6. `captureEnabled` is `false`;
+7. content is not text-only (images/files/structured-only/empty), or total chars < `captureMinChars`;
+8. the text is already a `[Tessera artifact]` pointer;
+9. a DSH spill notice is present (evidence that the visible result is already bounded/incomplete);
+10. the call was already processed in this plugin instance (agent + callId + tool; a non-empty callId is required to identify a call).
 
-Enabled with `replaceLargeResults: true`. The probe's **default**
-(non-prepended) `tools/post-execute` listener is the one that replaces content:
+Capture + verify:
 
-- It calls `next()` first and only acts on a plain `accept` decision (no
-  prior `content`/`value` override), a non-error result whose content is
-  non-empty and text-only, a tool allowed by `replaceToolNames` (omitted = all;
-  explicit `[]` or only blank names = none), and total text of at least
-  `replaceMinChars`.
-- It ingests the complete text through the selected core bridge (`captureText`)
-  and reads the artifact back with `get`; the pointer is returned only when
-  the ingest is searchable and the read-back blocks match exactly.
-- The pointer is a single strictly bounded text block beginning
-  `[Tessera artifact]` with artifact id, workspace, mode, stored size (chars
-  and UTF-8 bytes summed over the stored blocks), and a preview bounded to
-  `replacePreviewChars`. Tool/call/URL/id fields are bounded and the whole
-  block is capped at `replacePreviewChars + 1024` (`POINTER_OVERHEAD_MAX_CHARS`).
-- On any failure (ingest error, non-searchable, read-back verification
-  failure/mismatch, exception) it returns the **original decision object**
-  unchanged. Small, error, and non-text (image/structured) results are
-  preserved. Read-back failures record `verification-failed` with typed
-  `recoveryError`/`recoveryErrorName`/`recoveryErrorCode`/`recoveryRetryable`
-  fields. `value` is never replaced — including for PTC nested calls, where
-  the program receives `result.value` unchanged while the `content` projection
-  (the durable `tool/ptc-dispatch` log copy and what the program's `inspect()`
-  displays) becomes the pointer.
-- It is idempotent per call when `callId` is non-empty: a second pass returns
-  the original decision, and an already-replaced decision is left unchanged. An
-  empty `callId` is not used as a dedupe key, so distinct calls are not
-  collapsed.
-- Because the default listener is inside any enclosing spill policy, its
-  small pointer is what spill sees; a pointer under budget passes through
-  unchanged. This holds whether spill is outside the prepended observer or
-  between the prepended observer and the default listener.
+- Ingest the complete text blocks, preserving block boundaries (`{kind:'text', text}` per block), scoped to the caller's `{workspaceId, sessionId: agent.id, principalId}` with source `{kind:'tool', name, callId?}`.
+- If `ingest.searchable !== true`, fail open.
+- Read the artifact back with `get` (in 1000-block ranges) and require `totalBlocks === blockCount` and exact block-for-block text equality. Only then is the artifact "verified recoverable".
+- **Replace only if** `replaceLargeResults` is true and (for a nested PTC call) `replacePtcNested` is true. Replacement sets `decision.content` to the bounded pointer and **never** sets, copies or mutates `value`; the caller's `result.value` object is untouched. In capture-only mode (or nested capture without `replacePtcNested`), the artifact is stored and the original decision is returned unchanged.
+- Any failure — ingest error, remote timeout/unreachable, not searchable, read-back error/mismatch, internal exception — returns the **original decision object unchanged** and records a `fallback` ledger entry (when `ledgerRetrieval` is on and a scope is known) plus diagnostics. A pointer is never returned for unverified storage. Ledger write failures are counted and swallowed; they never change the returned result.
 
-`projectContent`/`finalizeContent` were rejected for this: both are
-synchronous, and `finalizeContent` runs after post-execute policy (too late to
-cooperate with spill); `tools/ptc-dispatch-log` only changes the durable PTC
-log copy; replacing `value` would re-render the canonical value and break PTC.
+Pointer format (model-facing, one text block):
 
-## Resume-note injection (P-02)
+```text
+[Tessera artifact] The complete result of tool "<tool>" (call <callId>) was stored by Tessera.
+artifact: <artifactId>
+workspace: <workspaceId>
+size: <chars> chars, <bytes> UTF-8 bytes, <blocks> text block(s); searchable=true; read-back verified=true
+preview (up to <previewChars> chars):
+<preview>
+Recover the full result with ctx_get({ artifactId: "<artifactId>" }) or find related captures with ctx_search({ query: "..." }).
+```
 
-Enabled with `injectResumeNote: true`. On every `agent/created` event the probe
-builds a frozen user-role notice message
-`{ id, role: 'user', content: [{ type: 'text', text }], source: { kind:
-'tessera-probe', form: 'notice', summary } }` (the same structural shape DSH's
-own `createUserMessage` produces; producer source kinds are merge-extensible)
-and calls `agent.inject(message)`. It is bounded to 4000 chars, deduplicated
-per agent id **within one plugin instance/process** (a repeated creation for
-the same id in that process records `injectFailure: 'already-injected'` and
-does not inject again), and wrapped so a throwing or missing injector is
-recorded (`injectFailure`) without failing agent creation. Cross-process
-duplicates are **not** prevented: each new `dsh` process (fresh start or
-`--session-id` resume) creates the agent again and injects once for that
-creation, which is the intended resume-note behavior; there is no
-persistence-backed dedupe in Phase 0. The observation records `agentId`,
-`source`, `injected`, `injectAttempted`, `injectFailure`, `injectDuplicate`,
-`injectNoteChars`, and `injectNoteSource`. Default is off
-(`injectFailure: 'disabled'`). `scripts/mock-llm-server.mjs` records bounded
-`userMessageTexts` previews (first 320 chars per user message, never the
-Authorization header/token); W-P02 used that to confirm the note reached the
-model in both the startup (request 1) and resume (request 3) requests, absent
-from the baseline.
+Every interpolated field is bounded (tool 80, callId 160, artifactId 96,
+workspaceId 96 chars); the whole pointer is capped at `previewChars + 1024`
+chars and never exceeds it, even for pathological field sizes. The preview is a
+UTF-16 hint (ellipsis counts inside `previewChars`); `ctx_get` offsets are code
+points. The pointer contains no remote URL, token or mode; workspace is shown so
+the model knows the scope. The recovery instruction is preserved because the
+preview shrinks to fit rather than truncating the tail.
 
-## Execution/sandbox decision (P-04)
+Per-call dedupe: a non-empty `callId` keyed with `agent.id` + tool name prevents
+a duplicate post-execute path from capturing/replacing twice; the stored
+checkpoint/artifact itself is still content-hash deduped by the core (a new call
+with identical content reuses the artifact and still gets its own pointer).
 
-**Decision: disabled by default; no execution tool is registered; an explicit
-`execToolEnabled: true` is refused at activation.**
+`tools/result` is observed (emit, fail-open) only to record a bounded **DSH
+spill baseline** in diagnostics for non-replaced results (`finalChars`,
+`finalBytes`, `spillNoticeSeen`, parsed `omittedBytes`) — e.g. the capture-only
+mode or a result that was already spilled. No prepended observers and no PTC
+dispatch-log listener are registered; PTC values are never touched.
 
-DSH exposes `ctx.sandbox.confine(argv, policy, signal)` (fails closed with
-`SANDBOX_UNAVAILABLE`, no unconfined passthrough), `ctx.sandboxPolicy.resolve()`
-for the per-session policy, `ctx.subprocess`, and the confined Node PTC
-runtime. A probe-owned `ctx_execute` would have to resolve the session's
-sandbox policy and spawn only the confined argv; wiring and live-proving that
-(including the documented partial Windows ACL enforcement) is not achievable
-without a live run, and offering an unconfined tool would bypass the sandbox.
-The probe therefore exposes no execution tool; `plugin/apply` and the report
-record `executionTool: 'disabled'`, `executionDecision: 'disabled-by-default'`,
-and the reason. What remains unproved is listed in the findings (P-04).
+## Resume notes
 
-## Tool schema token cost (P-06)
+On `agent/created` (serial and awaited, never throws, returns `undefined`):
 
-`plugin/apply` and `tessera_probe_report` include `toolSchemaCosts` for the
-registered probe tools: compact JSON of `{ name, description, parameters }`
-(DSH's projected model-facing surface), with exact `chars` and UTF-8 `bytes`
-and `estimatedTokens = ceil(bytes / 4)` (`toolSchemaEstimateMethod:
-'utf8-bytes-div-4'`). This is an estimate, not a tokenizer count. It measures
-only the projected surface; the model payload carries a larger OpenAI tool
-wrapper, so do **not** expect these bytes to equal the request-log wire bytes.
-To measure actual payload cost, `scripts/mock-llm-server.mjs` records the
-serialized schema size of every offered tool in each model request
-(`toolSchemaTotalChars/Bytes`, `toolSchemaTotalEstimatedTokens`,
-`probeToolSchemas`); compare a run with the probe to a probe-less baseline
-profile to get the added cost (the payload delta). No new runtime dependency is
-introduced.
+1. Resolve the workspace and session id (`agent.id`, falling back to
+   `agent.session.id` / header id). If `resumeNoteEnabled` is false, the session
+   has no resolvable workspace, the store is degraded, the agent id was already
+   injected in this plugin process, or the agent has no `inject` function → skip
+   safely (no note, no failure).
+2. Load that session's latest checkpoint (`{workspaceId, sessionId: agent.id}`)
+   behind `resumeNoteTimeoutMs` (default 1000 ms). A timeout or load error is
+   contained (fallback ledger + diagnostics); a missing checkpoint produces no
+   note and no ledger entry.
+3. Build a bounded note (≤ `resumeNoteMaxChars`, default 2000): preamble +
+   checkpoint line (`id`, revision, updated, optional title) + sections in
+   priority order **Goal → Next steps → Decisions → Verified facts → Open
+   questions** (checkpoint order preserved within a kind), each item bounded to
+   240 chars, evidence omitted (available via `ctx_resume load`). If content is
+   cut or items are omitted, the note ends with
+   `(truncated; call ctx_resume load for the full checkpoint)`. An empty
+   checkpoint renders `(checkpoint has no items)` and is not marked truncated.
+4. Call `agent.inject(message)` with a frozen `UserMessage`-shaped notice:
+   `{id: <uuid>, role: 'user', content: [{type: 'text', text: note}], source: {kind: 'tessera-dsh', form: 'notice', summary: ≤120 chars}}`.
+   A throwing injector or rejecting returned thenable is contained; a later
+   successful inject for the same agent id is still possible (only a successful
+   inject is remembered).
+5. Mark the agent id injected (dedupe per plugin instance/process, bounded 10k)
+   and record one `retrieved` ledger entry (`detail.kind = 'resume-note'`) when
+   a checkpoint was found or a load was attempted and found/fallback facts are
+   known. Each new DSH process injects once for its own agent creation; the
+   session inbox (`agent/inbox/spliced`) accumulates bounded notes across
+   resumes by design.
 
-## Tests
+`startup` and `resume` are the live paths; `clear` and `compact` are type-union
+values with **no installed emitter in DSH 0.3.0-rc.4** (covered by fake-context
+tests only). There is **no post-compaction re-inject** in v1 (D9); the note is
+only injected at `agent/created`. No host session events are appended or
+invented; the note rides the supported `Agent.inject` / inbox path.
 
-`tests/plugin.test.ts` (17 tests) uses a fake DSH context (no real harness) to
-verify the original observe-only contract: registrations, pass-through,
-exception safety, config, tool schemas/report, local/remote mode resolution,
-and token redaction.
+## Scope, workspace mapping and storage
 
-`tests/followup.test.ts` (21 tests) covers the follow-up rows:
+Explicit scope on every core call: `workspaceId`, `sessionId`, `principalId`.
+Session id = `agent.id` (= `agent.session.id`; header id fallback).
 
-- P-02: note injected with the expected user-message shape and outcome
-  observation; duplicate-free per agent id within one process;
-  failure/hostile-payload isolation; note bound and
-  `startup`/`resume`/`clear`/`compact` sources; default off.
-- P-03: pointer after ingest, bounded size/preview, value not replaced;
-  small/error/non-text/policy-overridden preservation with original decision
-  identity; PTC nested value untouched; remote ingest + read-back verification;
-  fail-open on ingest failure; idempotence; spill cooperation in both
-  composition orders; tool allowlist.
-- P-04: no execution tool; disabled-by-default record; `execToolEnabled: true`
-  refused without registering or listening.
-- P-05: DSH home state default, explicit overrides, blank/tilde `DSH_HOME`,
-  and real write under the state path.
-- P-06: apply/report schema cost fields and estimator consistency.
-- P-07: PTC nested call through the remote bridge; auth failure typed
-  `FORBIDDEN` with `errorCode` recorded and hooks intact; network failure
-  typed `UNAVAILABLE` and replacement fails open.
+Working directory: the optional `workingDirectory` service (`host(session)` for
+non-local exec hosts first, then `get(session)`), falling back to
+`session.header.cwd`. `process.cwd()` is **never** used. If neither an override
+nor a resolvable cwd exists, `ctx_*` tools fail with typed `UNAVAILABLE` and
+hooks skip (no ambient fallback).
 
-`tests/schema-cost.test.ts` (4 tests) unit-tests the estimator, UTF-8 byte
-measurement (including multibyte text), and totals.
+```text
+workspaceKey(cwd or host):
+  workspaceId override set            -> workspaceId verbatim (source = override)
+  host(session) = {id, cwd}           -> "host:<id>:<cwd/" forward slashes, trailing / stripped>" (not case-folded; source = cwd)
+  else cwd = service.get ?? header.cwd
+    absolute cwd -> resolve, realpath.native if possible, "/" separators, strip trailing "/", lowercase on win32
+    relative cwd -> opaque key (never resolved against process.cwd)
+  workspaceId = "ws_dsh_" + sha256("tessera:dsh:workspace:v1:" + key).slice(0,24)
+```
 
-`tests/review-fixes.test.ts` (8 tests) guards the review-fix behaviors:
-`replaceToolNames` omitted vs `[]`/blank semantics; strictly bounded pointer
-with oversized tool/call fields; multi-block char/byte consistency; empty-
-`callId` dedupe non-collision; `remoteTimeoutMs` default/clamp/record and
-client wiring (hanging ingest fails `UNAVAILABLE` after the configured budget);
-read-back `get` failure recorded as `verification-failed` with typed
-`recoveryError*`; read-back timeout bounded by `remoteTimeoutMs` with
-fail-open.
+`workspaceSource` (`override` / `cwd` / `service-default`) is recorded in
+diagnostics, `ctx_doctor`, ledger detail and the resume-note ledger entry.
+Sessions/subagents in the same cwd share a workspace (workspace artifacts are
+shared; checkpoints are keyed by session id and stay private). Different cwd or
+different exec host → different workspace. The `workspaceId` override applies
+to every session.
 
-`tests/package.test.ts` (2 tests) guards the manifest: `engines.dsh` is pinned
-to `^0.3.0-rc.3` (current 0.3.0 line only; no 0.1/0.2/`<0.4.0-0` widening), the
-package stays private and ESM, and it has no runtime dependencies (`core` and
-`client` remain `workspace:*` devDependencies).
+Local mode (default): `createSqliteTessera({ dataDir })` from
+`@agenticos/tessera-store-sqlite` — SQLite + FTS5 + immutable content files
+under `dataDir`; `tessera.doctor()` and async `store.diagnostics()` feed
+`ctx_doctor`; `store.close()` drains in-flight operations. The data directory is
+created on first open. The store is single-user local; `principalId` is
+provenance only. **Search rank order/top-N is backend-local** (SQLite BM25);
+the adapter never depends on ordering for correctness and never re-ranks.
 
-Total: **52 tests across 5 files**.
+Remote mode: `createRemoteTessera({ baseUrl, token, timeoutMs })` from
+`@agenticos/tessera-client`; the same tools/capture/resume call the service.
+Remote construction errors (invalid URL/token) fail activation; unreachability
+is handled per call: explicit retrieval (`ctx_search`/`ctx_get`/`ctx_resume`)
+fails visibly with the client's typed error, capture and resume-note fail open.
+The local data directory is ignored in remote mode. The token is sent only as
+an `Authorization: Bearer` header and never appears in pointers, tool output,
+ledger, diagnostics, logs or errors; recorded remote URLs are sanitized to
+origin + path.
 
-## Known limits / not verified
+## Failure policy and lifecycle
 
-- **Live walks:** P-01…P-07 were live-walked on DSH 0.3.0-rc.4 from merged
-  `main` `ddc2875` — W-P01…W-P07 all PASS
-  ([`followup-rc4/`](../../docs/probe/evidence/followup-rc4/README.md)). The
-  original baseline live evidence was collected on DSH 0.3.0-rc.3.
-- **Hosted deployment (`OPS-01`):** not done; owner-only provider/credential
-  decision. The only open Gate G0 item.
-- Resume-note dedupe is per plugin instance/process only; cross-process
-  duplicates are not prevented (each new `dsh` process injects once on its
-  agent creation; W-P02 observed startup and resume each inject once). No
-  persistence-backed dedupe exists in Phase 0.
-- `remoteTimeoutMs` bounds each remote request, not a whole operation:
-  worst-case stall is about 2× `remoteTimeoutMs` (ingest + search for the tool;
-  ingest + read-back `get` for replacement). The default 5000 ms bounds those
-  two-request paths to about 10 s; the client's 30 s default is not used.
-  W-P07's unreachable run failed immediately (`Tessera service is unreachable
-  ... fetch failed`; ~4 ms between `tool/execute` enter/exit, `UNAVAILABLE`,
-  retryable), so the 5,000 ms timeout path was **not exercised live** (the
-  whole `dsh` invocation wall time was ~5,034 ms, not the tool call). A
-  black-holed (accept-but-never-respond) endpoint was not live-run;
-  hanging-ingest/read-back timeout paths are unit-tested.
-- PTC nested replacement was live-confirmed in W-P03: `isPtc:true`, pointer
-  974, the durable `tool/ptc-dispatch` log copy and inspect output carry the
-  pointer, and the outer `run_code` was not replaced by the probe. The
-  program's canonical `value` preservation is source-confirmed only; the live
-  walk does not independently read `value`. The local-mode PTC artifact is
-  gone after process exit (Phase 0 in-memory store).
-- No real LLM provider was called; live runs used the local mock server.
-  Real-provider streaming/replay compatibility is unverified.
-- Remote mode was live-confirmed only against the local Phase 0 service
-  (`node packages/service/lib/cli.js`, in-memory backend, shared test token):
-  rc.3 baseline plus W-P01 remote, W-P03 remote replacement, and W-P07
-  PTC+remote, wrong-token (`FORBIDDEN`, non-retryable) and immediate
-  unreachable (`fetch failed`; `UNAVAILABLE`, retryable, ~4 ms tool call) on
-  rc.4. Network/TLS/production auth and any hosted deployment remain
-  unverified.
-- `clear` and `compact` are in DSH's `SessionStartSource` union, but no live
-  creation path in the installed 0.3.0-rc.4 packages was found that emits them
-  (the running paths emit `startup`/`resume`, both live-confirmed in W-P02).
-  The listener handles all four and fake-context tests cover all four; live
-  evidence for `clear`/`compact` is not obtainable from the headless profile
-  and remains unproved.
-- The probe cannot observe the post-spill `post-execute` or
-  `ptc-dispatch-log` decision because spill policy runs outside it; it
-  observes the final result via `tools/result`. Replacement returns a small
-  pointer, so it is not re-bounded by spill (W-P03: the 995-char pointer
-  reached the model with no spill notice).
-- Execution/sandbox (`ctx_execute`) is intentionally not implemented; the
-  evidence for that decision is source-read only (see findings P-04). No
-  confined runner exists; partial Windows ACL enforcement, approval/deny and
-  non-local execution hosts (`host: 'bound'` / explicit host) are unverified,
-  and approval/deny pre-execute outcomes were not probed live.
-- The Phase 0 in-memory core loses artifacts on process exit; local-mode
-  post-exit recovery is not available (remote mode was used for recovery
-  proof in W-P03).
-- Schema token counts are `ceil(bytes/4)` estimates, not exact tokenizer
-  counts (W-P06).
+| Situation | Behavior |
+|---|---|
+| Invalid config (type/range/enum/unknown combination) | Activation throws `ConfigError` naming the key; nothing is opened or registered. |
+| `execToolEnabled: true` | Activation throws before store creation/registration; no `ctx_execute` exists. |
+| Remote client construction failure | Activation throws a clear error (no token in the message). |
+| Local store open failure (unwritable dir, corrupt DB, missing FTS5) | **Degraded activation**: plugin activates, tools return typed `UNAVAILABLE` with the stored reason, hooks no-op, `ctx_doctor` reports `ok: false`; the host session is unaffected. A warning is logged; `degradedActivations` counter increments. |
+| Capture (`ingest`/read-back) failure or timeout | Original decision returned unchanged; `fallback` ledger entry (`reason`: `ingest-failed` / `timeout` / `not-searchable` / `verification-failed` / `internal`) + diagnostics; never a pointer. |
+| `next()` in post-execute rejects | Rethrown unchanged (host policy behavior preserved); counted in diagnostics. |
+| Ledger write failure | Counted (`ledgerWriteErrors`), recorded in diagnostics, swallowed; tool/capture/note result is unaffected. |
+| Resume-note timeout/load/inject failure | Contained; no note; diagnostics + optional fallback `retrieved` ledger entry; agent creation succeeds. |
+| `session/event` handler failure | Contained; listener returns `undefined`; `usageErrors` counter. The emit feed is never blocked (usage/note/capture ledger writes are backgrounded; bridge tracks them). |
+| Unload | `ctx.effect` disposers run in reverse: listeners and tools unregister first, then the store closes last. `close()` sets a closing flag (new operations reject with retryable `UNAVAILABLE`), drains tracked in-flight work with a bound (2 s), then closes the local store (3 s bound). It is idempotent and never rejects; a close failure is logged and recorded. |
+
+`inject = ['tools']` is the only hard dependency. `workingDirectory` is read
+via `ctx.get` when present (never a hard inject). The plugin registers no
+services and edits no profile files.
+
+## Ledger and accounting honesty
+
+The core writes `captured`/`deduplicated` (ingest), `checkpoint-saved` (save),
+`purged` (real purge). The adapter adds (no duplicates), all gated by
+`ledgerRetrieval` except `usage` (`ledgerUsage`):
+
+| When | action / outcome | Key fields | detail |
+|---|---|---|---|
+| Pointer returned after verified storage | `replaced` / `ok` | workspace, session, principal, `tool`, `artifactId`, `originalBytes`, `displayedBytes`, `avoidedTokensEstimate = ceil((originalBytes − displayedBytes)/4)`, `retrievalTokensEstimate: 0`, `durationMs` | `isPtc`, `originalChars`, `pointerChars`, `blockCount`, `previewChars`, `mode`, `recovered: true`, `readBackVerified: true`, `dshSpillBaseline: null`, `captureMode: 'replace'`, `created`, `deduplicated`, `workspaceSource` |
+| Capture/replace failed open | `fallback` / `fallback` | workspace, session, principal, `tool`, `originalBytes?`, `durationMs` | `reason`, `mode`, `isPtc`, `workspaceSource`, `errorCode?`, `retryable?`, `errorName?`, `artifactId?`, `originalChars?`, `verificationError?` |
+| `ctx_search` success | `search` / `ok` | workspace, session, principal, `retrievalTokensEstimate` (= returned estimate), `durationMs` | `query`, `scope`, `hitCount`, `truncated` |
+| `ctx_get` success | `retrieved` / `ok` | workspace, session, principal, `artifactId`, `displayedBytes` (returned text UTF-8 bytes), `retrievalTokensEstimate`, `durationMs` | `blockIndex`, `blockType`, `chars` (code points), `returnedBytes`, `offset`, `endOffset`, `totalChars`, `totalBlocks`, `truncated`, `nextOffset?` |
+| `ctx_resume` load/list success (incl. `found: false`) | `retrieved` / `ok` | workspace, session, principal, `displayedBytes`, `retrievalTokensEstimate`, `durationMs` | `kind: checkpoint-load|checkpoint-list`, `found`, `revision?`, `truncated`, `itemCount`, `omittedItems`, `includeEvidence` (load), `evidenceOmitted?` |
+| Resume note injected / attempted | `retrieved` / `ok` (injected) or `fallback` (load failed, timeout, inject failed) | workspace, session, principal, `displayedBytes` + `retrievalTokensEstimate` when injected, `durationMs` | `kind: 'resume-note'`, `source` (`startup|resume|clear|compact`), `injected`, `found`, `revision?`, `noteChars?`, `truncated?`, `omittedItems?`, `failure?`, `errorCode?`, `mode`, `workspaceSource` |
+| Default tool failure after scope resolution | `error` / `error` | workspace, session, principal, `tool`, `artifactId?` (ctx_get), `durationMs` | `errorCode`, `retryable`, `errorName?`, plus tool-specific detail (`latestRevision` on resume CONFLICT) |
+| Provider usage (`assistant/message`, `assistant/attempt` stream usage, `compaction/summary`) | `usage` / `ok` | workspace, session, principal | `source` (`assistant-message|assistant-attempt|compaction-summary`), `inputTokens`, `outputTokens`, optional `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens`, `totalTokens`, `turn`, `step`, `provider?`, `model?`, `compactionId?`, `shadowedTokenCount?`, `llmStreamCall?`, `sessionSeq` |
+
+`ctx_resume save` writes no adapter ledger entry (core `checkpoint-saved`
+covers it); `ctx_stats`/`ctx_doctor`/`ctx_purge` write none (core writes
+`purged` on a real purge). Admin tool failures are diagnostics only.
+
+**Estimates vs actual usage.** `avoidedTokensEstimate` is an estimate against
+the recorded pre-replacement size (`originalBytes − displayedBytes`, `/4`); it
+is never actual usage. `retrievalTokensEstimate` is the estimated cost of
+content returned by retrieval (`ctx_search` estimate, returned text bytes/4 for
+`ctx_get`/`ctx_resume`/resume-note). Actual provider usage lives only in `usage`
+entries and is summed by core `stats` into `usage` (`inputTokens`,
+`outputTokens`, `cacheReadTokens`, `cacheWriteTokens`; `reasoningTokens` and
+`totalTokens` are preserved in `detail`, not summed). Net avoided = gross
+estimate − retrieval estimate.
+
+**Not obtainable without new host events (stated honestly):** exact per-tool
+token attribution/counterfactual savings (DSH reports provider usage per model
+call, not per tool result); the DSH spill baseline for a *replaced* call (spill
+is bypassed, so `dshSpillBaseline: null`); a guaranteed post-compaction note
+delivery; session-final totals. For non-replaced calls, the `tools/result`
+observer records the actual final size and spill notice/omitted bytes in
+diagnostics (`spillObserved`, `tool-result` events). Usage events are deduped by
+`sessionId + event.seq`; no history is backfilled on resume (the feed is
+live-only, so old events are never double-counted).
+
+## Build, typecheck, test
+
+```sh
+pnpm --filter @agenticos/tessera-dsh typecheck   # ensures core/store/client libs, then tsc --noEmit
+pnpm --filter @agenticos/tessera-dsh test        # 130 tests across 11 files
+pnpm --filter @agenticos/tessera-dsh build       # self-contained lib/index.js
+node scripts/check-boundary.mjs                  # core boundary (store/core untouched)
+```
+
+`scripts/ensure-deps.mjs` builds core/store-sqlite/client only when their
+`lib/` outputs are missing (fresh worktree); when the root `pnpm build` already
+ran it is a no-op. `scripts/build.mjs` bundles `src/index.ts` with esbuild
+(ESM, node22, sourcemap) and **fails the build** if core/store-sqlite/client
+modules are not inlined, if any `@agenticos/tessera-*` or `@deepseek-ai/*`
+runtime import remains, if `node:sqlite` is not kept as a builtin, or if the
+plugin contract exports (`name`, `inject`, `apply`, tool lists) are missing.
+
+Latest lane evidence (worktree base `2c0427a`):
+
+- `pnpm --filter @agenticos/tessera-dsh typecheck` → exit 0.
+- `pnpm --filter @agenticos/tessera-dsh test` → **130 passed / 11 files**
+  (workspace 15, config 9, tools 27, admin 12, capture 22, resume 15, usage 9,
+  lifecycle 7, build 4, package 6, schema-cost 4).
+- `pnpm --filter @agenticos/tessera-dsh build` → exit 0,
+  **278,338-byte** `lib/index.js`; core (12 modules), store-sqlite (12 modules)
+  and client (2 modules) inlined; `node:sqlite` builtin preserved; no
+  `@agenticos`/`@deepseek-ai` runtime import.
+- `node scripts/check-boundary.mjs` → OK. Store/core untouched
+  (`pnpm --filter @agenticos/tessera-store-sqlite test` not re-run in this lane;
+  coordinator runs the full gate).
+- Parent-failing proof: the new production tests run against base `2c0427a`
+  fail (production modules `config`/`workspace`/`capture`/`resume-note`/`usage`
+  do not exist; `package.test.ts` fails 5/6 on the probe manifest/patch/row and
+  missing store devDependency). Recorded in
+  [`docs/progress/tessera-local/dsh-adapter.md`](../../docs/progress/tessera-local/dsh-adapter.md).
+
+Tests are fake-context + real SQLite store (a second in-process handle shares
+the store's per-path operation queue) and remote-mode `fetch` stubs; no live
+DSH, mock LLM, service or profile install is run by this lane. Coverage maps to
+the recon §8.3 list: workspace mapping/normalization/host/override; tool
+surface/schema-subset/PTC-binding checks; `ctx_search`/`ctx_get`/`ctx_resume`
+semantics, bounds, errors, session privacy, evidence caps, ledger facts;
+capture/replace eligibility, threshold, pointer bound, read-back, fail-open,
+no-value, exclusions, dedupe, capture-only, PTC nested opt-in, spill
+composition and `tools/result` spill baseline; resume-note injection/sources/
+dedupe/timeout/failure/clear/compact; usage sources/dedupe/zero/missing/error
+containment; admin tools and safety; exec refusal; degraded/remote/lifecycle/
+build self-containment; manifest and `cordis.patch.yml` guards.
+
+## Install and live verification (owned by the coordinator)
+
+This lane does **not** install into any profile or run live DSH. The
+coordinator's isolated-`DSH_HOME` walks (W-TL-02…W-TL-05) and the later
+regular-profile install (`plugin_manager install_bundle`, preferably from a
+packed `.tgz` per D5) are recorded in the Agentic OS docs and walk files. The
+walk recipes (capture + pointer recovery via a second session or literal
+artifact id, cross-session search, workspace isolation, resume save/load,
+model-visible resume note, `ctx_execute` absence, admin overlay, `exec` refusal)
+are listed in [`docs/dsh-adapter.md`](../../docs/dsh-adapter.md).
+
+## Known limits / unverified in this lane
+
+- **Not live-walked yet**: production capture/replacement, `ctx_*` tools,
+  resume-note model visibility, degraded remote behavior, install and rendered
+  Plugin Manager UI are pending the coordinator's W-TL walks; evidence in this
+  README is fake-context + real SQLite + fetch-stub + built-bundle E2E only.
+- DSH 0.3.0-rc.4 `clear`/`compact` `agent/created` sources have no installed
+  emitter; compaction re-inject is not implemented (D9).
+- `ctx_execute` is absent; no confined execution path is proven (P-04/D10).
+- DSH spill baseline for replaced calls is unknowable (`dshSpillBaseline:
+  null`); `dshSpillMaxInlineTokens` is not implemented.
+- Per-call usage/token attribution for individual tools is not available from
+  DSH; saved-token figures are estimates. Exact `ctx_search` ranking order is
+  backend-local (SQLite BM25) and `ctx_search` has no `tool` filter in v1 (D13).
+- `ctx_resume list` shows the latest checkpoint only (no version history; D8);
+  checkpoint delete/clear does not exist. `ctx_purge` never removes checkpoints,
+  session logs, ledger history or tombstones.
+- Store `repair()`/diagnostics maintenance is not exposed as a model tool;
+  run store maintenance offline. `node:sqlite` is verified on Node 24.19 /
+  SQLite 3.53.3 (store lane) and DSH's Electron runtime Node 24.22.3 / SQLite
+  3.54.1 + FTS5 (design recon, live probe); older Node 22.x builds are not
+  verified.
+- Remote mode: worst-case tool stalls are bounded by `remoteTimeoutMs` as
+  documented above; remote failures in capture/resume fail open, retrieval
+  fails visibly. TLS/production auth and hosted deployment (`OPS-01`) are out
+  of scope; mock/service tests only in this lane.
+- Local data is unencrypted on disk (store limit); no retention job; a real
+  purge removes artifacts/chunks/content files but keeps append-only ledger
+  and change-log history.
+- Package metadata/detail/icon/locale and the release version are TL-04
+  (`dsh-packaging`) work; `locale/`, `docs/DETAIL.md`, `preview.svg` and
+  `icon.svg` are not added by this lane.
+
+## Source map
+
+| File | Responsibility |
+|---|---|
+| `src/index.ts` | `name`/`inject`/`apply`; config validation, exec refusal, degraded handling, tool/listener registration, close effect, apply log, `tools/result` spill observer. |
+| `src/config.ts` | Raw config validation, defaults, env fallbacks, remote URL validation, `DSH_HOME`/data-dir resolution. |
+| `src/workspace.ts` | Session id, working-directory resolution, cwd/host normalization, deterministic workspace id, explicit scope resolution. |
+| `src/core-bridge.ts` | Local SQLite store or remote client, guarded `Tessera` facade, degraded state, doctor/diagnostics, close/drain. |
+| `src/capture.ts` | Post-execute eligibility, capture + read-back verification, pointer builder/replacement, dedupe, fail-open + ledger/diagnostics. |
+| `src/resume-note.ts` | Bounded checkpoint note builder and frozen `agent.inject` notice message. |
+| `src/resume.ts` | `agent/created` handler: timeout load, note injection, dedupe, fail-open, ledger/diagnostics. |
+| `src/usage.ts` | Event-usage extraction (`assistant/message`, `assistant/attempt`, `compaction/summary`) and background `usage` ledger writes. |
+| `src/tools.ts` | `ctx_search`/`ctx_get`/`ctx_resume` + admin tools: schemas, argument validation, execution, renderers. |
+| `src/diagnostics.ts` | Bounded content-free ring + counters for `ctx_doctor`. |
+| `src/ledger.ts`, `src/errors.ts`, `src/text.ts`, `src/runtime.ts`, `src/types.ts`, `src/content.ts`, `src/schema-cost.ts` | Safe ledger writes/estimates, typed errors, bounded text/code-point helpers, runtime wiring, structural DSH types, spill-notice helpers, schema-cost measurement. |
+| `scripts/build.mjs`, `scripts/ensure-deps.mjs` | Self-contained bundle build + self-containment checks; scoped-gate dependency bootstrap. |
+| `cordis.patch.yml` | Production row (`id: tessera-dsh`, `name: '@agenticos/tessera-dsh'`) with defaults and documented env/remote options. |

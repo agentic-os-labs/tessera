@@ -34,6 +34,24 @@ export function hasSpillNotice(text: string): boolean {
   }
 }
 
+const OMITTED_BYTES_PATTERN = /\(Omitted (\d+) bytes\./;
+
+/**
+ * Parse the omitted-byte count from a DSH spill notice, when present. The
+ * notice is plain text emitted by the host spill policy; this is best-effort
+ * diagnostic data only (the `tools/result` snapshot is authoritative).
+ */
+export function spillOmittedBytes(text: string): number | undefined {
+  try {
+    const match = OMITTED_BYTES_PATTERN.exec(text);
+    if (match === null) return undefined;
+    const value = Number.parseInt(match[1] ?? '', 10);
+    return Number.isFinite(value) && value >= 0 ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Truncate a string for bounded observation storage. */
 export function truncateText(text: string, maxChars: number): string {
   if (maxChars <= 0 || text.length <= maxChars) return text;

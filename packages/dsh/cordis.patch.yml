@@ -1,44 +1,57 @@
-# Tessera DSH probe bundle layer.
+# Tessera Local — production DSH adapter bundle layer.
 #
-# The row is installed into an isolated profile; it inserts one host-only
-# plugin that registers the tessera_probe and tessera_probe_report tools and
-# observes the tool/agent hooks. No config is required: observations go to
-# TESSERA_PROBE_DIR/observations.jsonl when that variable or observationDir is
-# set, otherwise to <DSH_HOME>/state/tessera-dsh-probe/observations.jsonl
-# (DSH_HOME defaults to ~/.dsh — the DSH state category path).
+# Inserts one host-only plugin (`id: tessera-dsh`, package
+# `@agenticos/tessera-dsh`) that registers the real Tessera tools and hooks:
+#   - default tools: ctx_search, ctx_get, ctx_resume;
+#   - opt-in admin tools (adminTools: true): ctx_stats, ctx_doctor, ctx_purge;
+#   - automatic capture of large successful text results and bounded pointer
+#     replacement after verified storage (fail-open; never touches `value`);
+#   - bounded checkpoint resume note via Agent.inject on agent/created;
+#   - usage ledger entries from provider-reported session events.
+# No ctx_execute exists: execToolEnabled defaults false and true is refused at
+# activation (disabled-by-default; see docs/dsh-adapter.md).
 #
-# Defaults are observe-only. Opt-in modes (all default false):
-#   - injectResumeNote: inject a bounded note through Agent.inject on agent/created
-#     (deduplicated per agent id within one plugin instance/process; each new
-#     dsh process injects once for its own agent creation; cross-process
-#     duplicates are not prevented; failure never fails agent creation);
-#   - replaceLargeResults: ingest an oversized successful text result and return
-#     a strictly bounded pointer/preview only after ingest + read-back verify
-#     succeeds (fail-open; never replaces value).
-# remoteTimeoutMs bounds each remote request (default 5000 ms; worst-case
-# operation stall about 2x that: ingest+search, or ingest+read-back get).
-# No execution tool is registered: execToolEnabled defaults false and true is
-# refused (disabled-by-default; see docs/probe/dsh-probe-findings.md P-04).
+# Local mode (default) stores data under <DSH_HOME>/data/tessera-dsh
+# (DSH_HOME defaults to ~/.dsh). Config values win over environment fallbacks:
+#   dataDir    > TESSERA_DSH_DATA_DIR > <DSH_HOME>/data/tessera-dsh
+#   remoteUrl  > TESSERA_DSH_URL      > none
+#   remoteToken> TESSERA_DSH_TOKEN    > none
+# Remote mode is used only when BOTH remoteUrl and remoteToken are present;
+# if only one half is supplied the adapter stays local and warns. Prefer the
+# environment for the token; never commit a real token. The token is never
+# logged, recorded in diagnostics/ledger or returned in tool output.
 #
-# Local in-memory core mode is the default. Optional remote mode uses the
-# Tessera HTTP service: set BOTH remoteUrl and remoteToken here (or
-# TESSERA_PROBE_URL and TESSERA_PROBE_TOKEN in the environment). Prefer the
-# environment for the token; never commit a real token. If only one half is
-# supplied the probe stays local and records a remoteWarning in plugin/apply.
+# Unknown config keys are warned about (and shown by ctx_doctor) but do not
+# fail activation. Explicitly invalid values do fail activation with the key
+# named. See packages/dsh/README.md for the full config table.
 - insert:
-    - id: tessera-dsh-probe
+    - id: tessera-dsh
       name: '@agenticos/tessera-dsh'
       config:
-        captureArguments: true
-        observeOuter: true
-        observeResult: true
-        # injectResumeNote: false
-        # resumeNoteText: Tessera probe resume note: prior session context is available through the tessera_probe workspace.
-        # replaceLargeResults: false
-        # replaceMinChars: 4000
-        # replacePreviewChars: 480
-        # replaceToolNames: [tessera_probe]   # omitted/null = all tools; [] or blank names = none
-        # execToolEnabled: false
-        # remoteTimeoutMs: 5000               # per remote request (250-60000); worst-case op ~2x
+        # --- capture / replacement (on by default; D1/D2/D3) ---
+        captureEnabled: true
+        replaceLargeResults: true
+        captureMinChars: 4000          # 500-1000000
+        replacePreviewChars: 480       # 80-4000; pointer capped at preview + 1024 chars
+        excludeTools: []               # extra exact-name exclusions; ctx_* and run_code are always excluded
+        capturePtcNested: false        # nested PTC results pass through by default
+        replacePtcNested: false        # requires capturePtcNested: true; never touches `value`
+        # --- resume note (on by default; D9: agent/created only) ---
+        resumeNoteEnabled: true
+        resumeNoteMaxChars: 2000       # 200-4000
+        resumeNoteTimeoutMs: 1000      # 50-5000 (bounds checkpoint load inside serial agent/created)
+        # resumeNotePreamble: Tessera resume note for this session.
+        # --- admin tools + execution (off by default; D6/D10) ---
+        adminTools: false              # true registers ctx_stats, ctx_doctor, ctx_purge
+        execToolEnabled: false         # true is refused at activation; ctx_execute is never registered
+        # --- ledger + diagnostics ---
+        ledgerUsage: true
+        ledgerRetrieval: true
+        diagnosticsMax: 200            # 100-1000
+        # --- scope / storage / remote ---
+        principalId: dsh               # provenance only; not a DSH account identity
+        # workspaceId: ws_example      # optional fixed override; otherwise derived from the session cwd
+        # dataDir: !!js process.env.TESSERA_DSH_DATA_DIR || null   # default <DSH_HOME>/data/tessera-dsh
         # remoteUrl: http://127.0.0.1:8797
-        # remoteToken: !!js process.env.TESSERA_PROBE_TOKEN || null
+        # remoteToken: !!js process.env.TESSERA_DSH_TOKEN || null
+        # remoteTimeoutMs: 5000        # 250-60000; per remote request

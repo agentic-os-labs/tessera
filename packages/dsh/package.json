@@ -1,7 +1,7 @@
 {
   "name": "@agenticos/tessera-dsh",
   "version": "0.0.1",
-  "description": "DeepSeek Harness adapter probe for Tessera: bundles Tessera Core into a host-only DSH bundle and records tool-hook observations.",
+  "description": "Tessera Local DSH adapter: captures large tool results into a durable, searchable workspace store, replaces oversized results with a bounded pointer, restores session checkpoints as a resume note, and records honest usage and retrieval facts.",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -22,13 +22,14 @@
     "dsh": "^0.3.0-rc.3"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "build": "node scripts/ensure-deps.mjs && node scripts/build.mjs",
+    "typecheck": "node scripts/ensure-deps.mjs && tsc -p tsconfig.json --noEmit",
+    "test": "node scripts/ensure-deps.mjs && vitest run"
   },
   "devDependencies": {
     "@agenticos/tessera-core": "workspace:*",
     "@agenticos/tessera-client": "workspace:*",
+    "@agenticos/tessera-store-sqlite": "workspace:*",
     "@types/node": "^24.0.0",
     "esbuild": "^0.28.0",
     "typescript": "^5.9.0",
