@@ -1,17 +1,25 @@
 {
   "name": "@agenticos/tessera-dsh",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Tessera Local DSH adapter: captures large tool results into a durable, searchable workspace store, replaces oversized results with a bounded pointer, restores session checkpoints as a resume note, and records honest usage and retrieval facts.",
   "license": "MIT",
+  "author": "Agentic OS Labs",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./lib/index.js"
+    ".": "./lib/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "lib",
     "cordis.patch.yml",
-    "README.md"
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
   ],
   "dsh": {
     "bundle": {
@@ -23,6 +31,7 @@
   },
   "scripts": {
     "build": "node scripts/ensure-deps.mjs && node scripts/build.mjs",
+    "prepack": "node scripts/ensure-deps.mjs && node scripts/build.mjs",
     "typecheck": "node scripts/ensure-deps.mjs && tsc -p tsconfig.json --noEmit",
     "test": "node scripts/ensure-deps.mjs && vitest run"
   },

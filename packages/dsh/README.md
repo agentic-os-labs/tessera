@@ -1,10 +1,17 @@
 # @agenticos/tessera-dsh — Tessera Local DSH adapter
 
-Production DeepSeek Harness adapter for **Tessera Local** (Phase 2 / TL-03): it
+Production DeepSeek Harness adapter for **Tessera Local** (Phase 2 / TL-03; release metadata TL-04): it
 captures large successful tool results into a durable, searchable workspace
 store, replaces oversized results with a strictly bounded pointer after
 verified storage, restores session checkpoints as a bounded resume note, and
 records honest usage and retrieval facts.
+
+**Release `0.1.0`** — first usable local edition (`private: true`, not
+npm-published; MIT). Plugin Manager shows the bundle as **Tessera** with the
+`locale/en.json` description, the one-image detail document `docs/DETAIL.md` +
+`docs/preview.svg`, and the original `icon.svg` mark. Install from a packed
+`.tgz` (recommended) or the package directory; see
+[Install and release metadata](#install-and-release-metadata).
 
 - **Host:** DSH 0.3.0 line only (`engines.dsh: ^0.3.0-rc.3`; design verified
   against DSH 0.3.0-rc.4). No 0.1/0.2 support.
@@ -14,6 +21,10 @@ records honest usage and retrieval facts.
   `@agenticos/tessera-client` inlined. No `@agenticos/*` or `@deepseek-ai/*`
   runtime import remains; `node:sqlite` stays a host builtin. No runtime
   dependencies, no install scripts, no native modules.
+- **Release metadata / assets:** `locale/en.json` (`meta.title` `Tessera`,
+  `meta.description`, `meta.detail` `docs/DETAIL.md`), `docs/DETAIL.md` +
+  `docs/preview.svg` (640×300, text-free), `icon.svg` (36×36 original
+  mosaic-T mark), `LICENSE` (MIT).
 - **Default data location:** `<DSH_HOME>/data/tessera-dsh` (DSH `data`
   category; local, durable, no telemetry).
 - **Contract/decisions record:** [`docs/dsh-adapter.md`](../../docs/dsh-adapter.md).
@@ -250,10 +261,21 @@ non-local exec hosts first, then `get(session)`), falling back to
 nor a resolvable cwd exists, `ctx_*` tools fail with typed `UNAVAILABLE` and
 hooks skip (no ambient fallback).
 
+**Host-without-cwd rule (L19):** when `workingDirectory.host(session)` reports
+a non-local execution host, that host is authoritative; if its `cwd` is
+missing or blank the session is **unresolved** — `ctx_*` tools fail with typed
+`UNAVAILABLE` and hooks skip. It never falls back to the local
+`workingDirectory.get(session)` default or `session.header.cwd`, because that
+could map a remote session onto a local workspace. An explicit `workspaceId`
+override still applies and keeps the host id in provenance. A returned host
+object is always authoritative for the cwd; only an absent `host(session)`
+result selects local service/header cwd mapping.
+
 ```text
 workspaceKey(cwd or host):
   workspaceId override set            -> workspaceId verbatim (source = override)
   host(session) = {id, cwd}           -> "host:<id>:<cwd/" forward slashes, trailing / stripped>" (not case-folded; source = cwd)
+  host(session) cwd missing/blank     -> unresolved (null); never the local service/header cwd
   else cwd = service.get ?? header.cwd
     absolute cwd -> resolve, realpath.native if possible, "/" separators, strip trailing "/", lowercase on win32
     relative cwd -> opaque key (never resolved against process.cwd)
@@ -349,7 +371,7 @@ live-only, so old events are never double-counted).
 
 ```sh
 pnpm --filter @agenticos/tessera-dsh typecheck   # ensures core/store/client libs, then tsc --noEmit
-pnpm --filter @agenticos/tessera-dsh test        # 132 tests across 11 files
+pnpm --filter @agenticos/tessera-dsh test        # 149 tests across 12 files
 pnpm --filter @agenticos/tessera-dsh build       # self-contained lib/index.js
 node scripts/check-boundary.mjs                  # core boundary (store/core untouched)
 ```
@@ -363,28 +385,37 @@ runtime import remains in static `from`/`import(...)`/`require(...)` form, if
 `node:sqlite` is not kept as a builtin, or if the plugin contract exports
 (`name`, `inject`, `apply`, tool lists) are missing.
 
-Latest lane evidence (worktree base `2c0427a`):
+Latest lane evidence (worktree base `17cd308`; packaging lane TL-04):
 
 - `pnpm --filter @agenticos/tessera-dsh typecheck` → exit 0.
-- `pnpm --filter @agenticos/tessera-dsh test` → **132 passed / 11 files**
+- `pnpm --filter @agenticos/tessera-dsh test` → **149 passed / 12 files**
   (workspace 16, config 9, tools 27, admin 12, capture 22, resume 15, usage 9,
-  lifecycle 8, build 4, package 6, schema-cost 4).
+  lifecycle 8, build 4, schema-cost 4, package 10, packaging 13).
 - `pnpm --filter @agenticos/tessera-dsh build` → exit 0,
   **278,900-byte** `lib/index.js`; core (12 modules), store-sqlite (12 modules)
   and client (2 modules) inlined; `node:sqlite` builtin preserved; no
   `@agenticos`/`@deepseek-ai` runtime import in `from`/`import()`/`require()`.
+- `pnpm pack --dry-run --json` (from `packages/dsh`) → `agenticos-tessera-dsh-0.1.0.tgz`
+  with exactly 10 files: `cordis.patch.yml`, `docs/DETAIL.md`,
+  `docs/preview.svg`, `icon.svg`, `lib/index.js`, `lib/index.js.map`,
+  `LICENSE`, `locale/en.json`, `package.json`, `README.md`. `--dry-run` writes
+  no tarball, and no tarball is committed.
 - `node scripts/check-boundary.mjs` → OK. Store/core untouched
   (`pnpm --filter @agenticos/tessera-store-sqlite test` not re-run in this lane;
   coordinator runs the full gate).
-- Parent-failing proof (reproduced on a `2c0427a` snapshot with the new tests):
-  9 new suites fail collection (`admin`, `build`, `resume`, `capture`, `config`,
-  `lifecycle`, `tools`, `usage`, `workspace`) + `package.test.ts` fails 5/6 on
-  the probe manifest/patch/row and missing store devDependency = **14 failed
-  items**; **5 tests pass** (4 unchanged carried-over `schema-cost` tests + 1
-  engines guard). Missing modules on the parent: `workspace`, `config`,
-  `capture`, `errors`, `usage` (the harness's `../src/workspace.js` import
-  fails `admin`/`build`/`resume`; `resume-note.ts` exists on the parent but only
-  with the probe exports, no `buildResumeNote`/`buildResumeMessage`). Recorded in
+- Packaging-lane parent-failing proof (base `17cd308` snapshot + the new tests):
+  `tests/packaging.test.ts` fails at load because `locale/en.json`,
+  `docs/DETAIL.md`, `docs/preview.svg` and `icon.svg` do not exist on the
+  parent; `tests/package.test.ts` fails the version (`0.0.1` ≠ `0.1.0` and
+  `PLUGIN_VERSION = '0.0.1'`), exports, files and scripts guards. All pass on
+  the lane.
+- Adapter lane evidence (base `2c0427a`, merged at `17cd308`): typecheck exit 0;
+  **132 passed / 11 files** (workspace 16, config 9, tools 27, admin 12,
+  capture 22, resume 15, usage 9, lifecycle 8, build 4, package 6,
+  schema-cost 4); build 278,900 bytes; boundary OK; parent-failing proof on
+  `2c0427a`: 9 new suites fail collection + `package.test.ts` 5/6 = 14 failed
+  items, 5 pass. Full matrix and delta evidence are in
+  [`docs/dsh-adapter.md`](../../docs/dsh-adapter.md) §5 and
   [`docs/progress/tessera-local/dsh-adapter.md`](../../docs/progress/tessera-local/dsh-adapter.md).
 
 Tests are fake-context + real SQLite store (a second in-process handle shares
@@ -399,24 +430,189 @@ composition and `tools/result` spill baseline; resume-note injection/sources/
 dedupe/timeout/failure/clear/compact; usage sources/dedupe/zero/missing/error
 containment; admin tools and safety; exec refusal; degraded/remote/lifecycle/
 build self-containment; manifest and `cordis.patch.yml` guards.
+`packaging.test.ts` adds the release-metadata guards: locale title/description
+coverage and honesty (tools, data/privacy, schema surface, limits, disabling),
+detail target and the one-image `DETAIL.md` rule, icon/preview self-containment
+plus size/dimension/padding limits and WCAG ≥3:1 icon contrast against white
+and the panel backdrop, and LICENSE/release-doc checks;
+`package.test.ts` additionally pins version `0.1.0`/`PLUGIN_VERSION`
+alignment, exports, the packed `files` set and the absence of install scripts.
 
-## Install and live verification (owned by the coordinator)
+## Install and release metadata
 
-This lane does **not** install into any profile or run live DSH. The
-coordinator's isolated-`DSH_HOME` walks (W-TL-02…W-TL-05) and the later
-regular-profile install (`plugin_manager install_bundle`, preferably from a
-packed `.tgz` per D5) are recorded in the Agentic OS docs and walk files. The
-walk recipes (capture + pointer recovery via a second session or literal
-artifact id, cross-session search, workspace isolation, resume save/load,
-model-visible resume note, `ctx_execute` absence, admin overlay, `exec` refusal)
-are listed in [`docs/dsh-adapter.md`](../../docs/dsh-adapter.md).
+**Release:** `@agenticos/tessera-dsh@0.1.0` — first usable local edition.
+`private: true` (local install; not npm-published), MIT (`LICENSE` copied from
+the repository root), `engines.dsh: ^0.3.0-rc.3` (DSH 0.3.0 line only; design
+verified against 0.3.0-rc.4). The runtime-reported version (`PLUGIN_VERSION`,
+used by `ctx_doctor` and the `plugin/apply` log) is pinned equal to the package
+version by a manifest guard test.
+
+### What ships and what Plugin Manager displays
+
+| Resource | Path | Notes |
+|---|---|---|
+| Runtime bundle | `lib/index.js` | Built by `pnpm build` / `prepack`; self-contained ESM with Core, store-sqlite and client inlined; `node:sqlite` stays a host builtin; no `@agenticos/*` or `@deepseek-ai/*` runtime import; 278,900 bytes at `0.1.0` (plus `lib/index.js.map`). |
+| Bundle patch | `cordis.patch.yml` | Inserts row `id: tessera-dsh`, `name: '@agenticos/tessera-dsh'` with the production defaults. |
+| Display metadata | `locale/en.json` | `meta.title`: `Tessera`; `meta.description`: capability, exact tools/usage, data location/privacy, added tool-schema surface, honest limits and what disabling changes; `meta.detail`: `docs/DETAIL.md`. |
+| Detail document | `docs/DETAIL.md` | Exactly one image line with meaningful alt text (no headings or usage/installation prose). |
+| Feature image | `docs/preview.svg` | 640×300, self-contained and text-free, opaque backdrop readable in light and dark; one example: a large tool result becomes a compact verified pointer that links to the full content in the searchable workspace store. 3,203 bytes (Host limit 5 MiB; recommended ≤ 1 MiB across variants). |
+| Icon | `icon.svg` | Original 36×36 mosaic-T mark (five rounded tiles in the Tessera palette), transparent background/no tile, no `<text>`/`<style>`/`<image>`/`<script>`/`foreignObject`; 472 bytes (limit 256 KiB), read from `./icon`. |
+| Docs / license | `README.md`, `LICENSE` | This reference; MIT license. |
+
+```text
+pnpm pack --dry-run --json (0.1.0) -> agenticos-tessera-dsh-0.1.0.tgz:
+  cordis.patch.yml   docs/DETAIL.md   docs/preview.svg   icon.svg
+  lib/index.js       lib/index.js.map LICENSE            locale/en.json
+  package.json       README.md
+```
+
+Ten packed files; `src`, `tests`, `scripts` and `tsconfig.json` are not packed.
+
+### Exports, packed files and scripts
+
+| Export | Target | Consumer |
+|---|---|---|
+| `.` | `./lib/index.js` | Cordis/Loader plugin entry (`name`/`inject`/`apply`) |
+| `./locale/*.json` | `./locale/*.json` | Plugin Manager / Settings display metadata (`locale/en.json`) |
+| `./icon` | `./icon.svg` | Plugin Manager bundle icon |
+| `./package.json` | `./package.json` | Manifest fallback for title/description/version |
+
+- `files`: `lib`, `cordis.patch.yml`, `locale/*.json`, `docs`, `icon.svg`, `README.md`, `LICENSE` — every runtime and display resource.
+- `prepack`: `node scripts/ensure-deps.mjs && node scripts/build.mjs`. `pnpm pack` builds `lib/index.js` (and missing workspace prerequisites) before packing, so a clean checkout after `pnpm install` produces a complete tarball. `prepack` is a pack-time script, not an install script: there are no `preinstall`/`install`/`postinstall`/`prepare` hooks, no runtime dependencies and no native modules, so no `pendingBuilds`/`approvedBuilds` are expected.
+- `private: true` is accepted by pnpm for local directory/tarball installs; nothing is published to npm.
+
+### Installing in DSH
+
+1. **Packed tarball (recommended for the regular profile, D5).** From `packages/dsh`:
+
+   ```sh
+   pnpm pack
+   # prepack builds lib/index.js; writes agenticos-tessera-dsh-0.1.0.tgz
+   ```
+
+   Install the **absolute** `.tgz` path with Plugin Manager or
+   `plugin_manager install_bundle` (when the session exposes the tool), or with
+   the CLI fallback:
+
+   ```sh
+   dsh plugin --profile <profile> add <absolute path>/agenticos-tessera-dsh-0.1.0.tgz
+   ```
+
+   pnpm copies the tarball into the profile, so the install is not tied to this
+   checkout. Verify the packed list with `pnpm pack --dry-run --json`.
+2. **Local directory (developer loop / isolated profiles).** Install the
+   absolute path to `packages/dsh` (Plugin Manager or `install_bundle`). pnpm
+   records a `link:` dependency pointing at this checkout; the bundle reloads
+   on profile recomposition (for HMR, call `set_plugin` on the row with
+   `enabled: true` after changing files). Moving or deleting the checkout breaks
+   the install, so do not use a directory install for the durable regular
+   profile.
+3. **CLI fallback and Desktop.** `dsh plugin --profile <p> add <absolute dir or .tgz>`
+   runs pnpm and reconciles bundles for non-desktop profiles. For
+   `--profile desktop`, quit Desktop fully first, run the add, relaunch, then
+   verify in a **new** session. `plugin_manager` tool availability depends on
+   the session (`include:tool-plugin-manager` is inactive in the current
+   desktop profile while the Plugin Manager service and Plugins page are live —
+   see the recon note, §7.4); use the GUI Plugins page or the CLI fallback if
+   the tool is absent. Do not hand-edit the profile's `package.json` or
+   `cordis.patch.yml` to install, select or enable/disable bundles — Plugin
+   Manager / `install_bundle` (or the CLI fallback) owns installation and
+   selection; config overrides for an installed row are separate (see
+   [Changing the row configuration after install](#changing-the-row-configuration-after-install)).
+4. **After install.** Enable the Tessera bundle if it is not enabled
+   automatically; it is listed as **Tessera** on the Plugins page (Plugin
+   Manager) with the description, icon and detail page. Open a new session: native-root
+   `Tool.listTools` should include `ctx_search`, `ctx_get`, `ctx_resume` and no
+   `ctx_execute` or admin tools (admin tools only with `adminTools: true`). All
+   options live in the `tessera-dsh` row config; the defaults need no
+   configuration.
+
+### Changing the row configuration after install
+
+The bundle layer supplies the `tessera-dsh` row defaults from
+`packages/dsh/cordis.patch.yml` (packed into the tarball as
+`cordis.patch.yml`). Two supported ways to change them:
+
+- **Tarball / regular install — override the row in the profile's `cordis.patch.yml`.**
+  Add an id-targeted entry for `tessera-dsh` to the profile's own patch layer
+  (the profile `cordis.patch.yml` is applied after every bundle layer). A
+  patch entry with an `id` and no `insert` targets the existing row and
+  replaces its fields; **`config` is replaced wholesale, never deep-merged**,
+  so restate every field the row needs. The simplest safe form is to copy the
+  full `config` block below and edit what you need. Keys omitted from the
+  override fall back to the adapter's built-in defaults, not to the bundle
+  row's values, so restate every key you rely on — including **both**
+  `remoteUrl` and `remoteToken` for remote mode and any `!!js` environment
+  expressions.
+
+  ```yaml
+  - id: tessera-dsh
+    name: '@agenticos/tessera-dsh'
+    config:
+      captureEnabled: true
+      replaceLargeResults: true
+      captureMinChars: 4000
+      replacePreviewChars: 480
+      excludeTools: []
+      capturePtcNested: false
+      replacePtcNested: false
+      resumeNoteEnabled: true
+      resumeNoteMaxChars: 2000
+      resumeNoteTimeoutMs: 1000
+      adminTools: false
+      execToolEnabled: false
+      ledgerUsage: true
+      ledgerRetrieval: true
+      diagnosticsMax: 200
+      principalId: dsh
+      # Optional keys — uncomment what you need (full table above):
+      # dataDir: !!js process.env.TESSERA_DSH_DATA_DIR || null
+      # workspaceId: ws_example
+      # remoteUrl: http://127.0.0.1:8797
+      # remoteToken: !!js process.env.TESSERA_DSH_TOKEN || null
+      # remoteTimeoutMs: 5000
+      # resumeNotePreamble: 'Tessera resume note for this session.'
+      # resumeNoteOnCompaction: false   # true is refused at activation
+  ```
+
+  The `name` line asserts the existing plugin name (it does not rename the
+  row) and is optional. Keep tokens out of the patch: omit `remoteToken` so
+  the `TESSERA_DSH_TOKEN` fallback applies, or use the `!!js` expression
+  shown. Restart DSH so the new patch layer is composed. If both the profile
+  patch and the bundle layer set `tessera-dsh`, the profile patch wins.
+- **Linked directory install — edit the bundle row.** Edit
+  `packages/dsh/cordis.patch.yml` in the linked checkout, then recompose the
+  profile (call `set_plugin` on the `tessera-dsh` row with `enabled: true`;
+  no restart is needed while HMR is active). If the profile patch also
+  overrides `tessera-dsh`, that higher-priority layer wins.
+
+The "do not hand-edit" rule above concerns **installation, selection and
+enable/disable state** (the profile manifest and bundle selection), which
+Plugin Manager / `install_bundle` owns. A `tessera-dsh` config override in the
+profile patch is the supported way to change settings for an installed
+(tarball) row without touching the installed package files; do not edit the
+tarball's installed copy under the profile's `node_modules`.
+
+**Verified here vs coordinator-owned.** The metadata/locale/detail/icon/preview
+constraints, exports/files, packed file list, MIT LICENSE, build
+self-containment and version alignment are verified statically and in tests.
+Actual installation (`install_bundle`/CLI), HMR/live reload, new-session tool
+visibility and the rendered Plugins page (icon/detail/themes/390 px) are **not**
+verified in this environment: they belong to the coordinator's W-TL-02…W-TL-05
+walks and the owner-visible regular-profile install. The tarball install path
+itself was exercised only with `pnpm pack --dry-run`, not installed. Walk
+recipes (capture + pointer recovery via a second session or literal artifact
+id, cross-session search, workspace isolation, resume save/load, model-visible
+resume note, `ctx_execute` absence, admin overlay, `exec` refusal) are listed in
+[`docs/dsh-adapter.md`](../../docs/dsh-adapter.md).
 
 ## Known limits / unverified in this lane
 
 - **Not live-walked yet**: production capture/replacement, `ctx_*` tools,
-  resume-note model visibility, degraded remote behavior, install and rendered
-  Plugin Manager UI are pending the coordinator's W-TL walks; evidence in this
-  README is fake-context + real SQLite + fetch-stub + built-bundle E2E only.
+  resume-note model visibility, degraded remote behavior, profile install and
+  rendered Plugin Manager UI are pending the coordinator's W-TL walks; runtime
+  evidence in this README is fake-context + real SQLite + fetch-stub +
+  built-bundle E2E only.
 - DSH 0.3.0-rc.4 `clear`/`compact` `agent/created` sources have no installed
   emitter; compaction re-inject is not implemented (D9).
 - `ctx_execute` is absent; no confined execution path is proven (P-04/D10).
@@ -442,9 +638,11 @@ are listed in [`docs/dsh-adapter.md`](../../docs/dsh-adapter.md).
 - Local data is unencrypted on disk (store limit); no retention job; a real
   purge removes artifacts/chunks/content files but keeps append-only ledger
   and change-log history.
-- Package metadata/detail/icon/locale and the release version are TL-04
-  (`dsh-packaging`) work; `locale/`, `docs/DETAIL.md`, `preview.svg` and
-  `icon.svg` are not added by this lane.
+- Release metadata/assets are complete as of `0.1.0` (TL-04), but no profile
+  install, HMR reload, new-session tool check or rendered Plugin Manager page
+  (icon/detail/themes/390 px) is verified by this lane; the tarball was checked
+  with `pnpm pack --dry-run` only. See
+  [Install and release metadata](#install-and-release-metadata).
 
 ## Source map
 
@@ -461,5 +659,9 @@ are listed in [`docs/dsh-adapter.md`](../../docs/dsh-adapter.md).
 | `src/tools.ts` | `ctx_search`/`ctx_get`/`ctx_resume` + admin tools: schemas, argument validation, execution, renderers. |
 | `src/diagnostics.ts` | Bounded content-free ring + counters for `ctx_doctor`. |
 | `src/ledger.ts`, `src/errors.ts`, `src/text.ts`, `src/runtime.ts`, `src/types.ts`, `src/content.ts`, `src/schema-cost.ts` | Safe ledger writes/estimates, typed errors, bounded text/code-point helpers, runtime wiring, structural DSH types, spill-notice helpers, schema-cost measurement. |
-| `scripts/build.mjs`, `scripts/ensure-deps.mjs` | Self-contained bundle build + self-containment checks; scoped-gate dependency bootstrap. |
+| `scripts/build.mjs`, `scripts/ensure-deps.mjs` | Self-contained bundle build + self-containment checks; scoped-gate dependency bootstrap and `prepack` build. |
 | `cordis.patch.yml` | Production row (`id: tessera-dsh`, `name: '@agenticos/tessera-dsh'`) with defaults and documented env/remote options. |
+| `locale/en.json` | Plugin Manager display metadata: `meta.title` `Tessera`, honest `meta.description` (capability, tools, data/privacy, schema surface, limits, disabling), `meta.detail` `docs/DETAIL.md`. |
+| `docs/DETAIL.md`, `docs/preview.svg` | One-image detail document and its 640×300 text-free, self-contained feature illustration (own backdrop; content inside ~32-unit padding). |
+| `icon.svg` | Original 36×36 mosaic-T plugin mark: five rounded tiles, Tessera palette, no tile/background, no text/style/image/script/foreignObject. |
+| `LICENSE` | MIT license copied from the repository root. |
