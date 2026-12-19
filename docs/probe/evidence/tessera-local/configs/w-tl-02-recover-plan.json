@@ -1,0 +1,18 @@
+[
+  {
+    "tool": "ctx_get",
+    "args": {
+      "artifactId": "art_689ea0898e908810d9291486705655f1",
+      "maxChars": 16000
+    }
+  },
+  {
+    "tool": "ctx_search",
+    "args": {
+      "query": "WALK-TL-02-MARKER"
+    }
+  },
+  {
+    "text": "recovery complete"
+  }
+]

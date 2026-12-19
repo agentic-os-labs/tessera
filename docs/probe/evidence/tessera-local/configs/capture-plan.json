@@ -1,0 +1,4 @@
+[
+  {"tool":"pwsh","args":{"description":"Emit large output for Tessera capture","command":"Write-Output ('WALK-TL-02-MARKER ' + ('x' * 6000))"}},
+  {"text":"capture complete"}
+]

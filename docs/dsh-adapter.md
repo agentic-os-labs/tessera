@@ -38,7 +38,7 @@ The Phase 0 probe surface (`tessera_probe`, `tessera_probe_report`, JSONL observ
 | `src/ledger.ts`, `src/errors.ts`, `src/text.ts`, `src/runtime.ts`, `src/types.ts`, `src/content.ts`, `src/schema-cost.ts` | Safe ledger helpers/estimates, `AdapterError` + `errorFields`, bounded text/code-point helpers, runtime wiring, structural DSH types, spill-notice parsing, schema cost. |
 | `scripts/build.mjs`, `scripts/ensure-deps.mjs`, `cordis.patch.yml` | Self-contained build + checks; scoped-gate dependency bootstrap; production row `tessera-dsh` with defaults. |
 
-Removed probe-only modules and dead probe-era helpers: `src/observe.ts` (JSONL observation log), `src/replace.ts` (probe allowlist pointer with workspace/URL/mode), the unused `content.ts` helpers (`ContentStats`, `inspectContent`, `previewJson`, `contentFingerprint`, `errorText`, `truncateText`) and `diagnostics.ts` `diagnosticString` (only `hasSpillNotice`/`spillOmittedBytes` remain; probe wording refreshed in `schema-cost.ts`). Probe tests (`plugin.test.ts`, `followup.test.ts`, `review-fixes.test.ts`) were replaced by the production suite (`tests/*.test.ts`, 132 tests) with a shared fake-context harness (`tests/harness.ts`).
+Removed probe-only modules and dead probe-era helpers: `src/observe.ts` (JSONL observation log), `src/replace.ts` (probe allowlist pointer with workspace/URL/mode), the unused `content.ts` helpers (`ContentStats`, `inspectContent`, `previewJson`, `contentFingerprint`, `errorText`, `truncateText`) and `diagnostics.ts` `diagnosticString` (only `hasSpillNotice`/`spillOmittedBytes` remain; probe wording refreshed in `schema-cost.ts`). Probe tests (`plugin.test.ts`, `followup.test.ts`, `review-fixes.test.ts`) were replaced by the production suite (`tests/*.test.ts`, now 149 tests after TL-04) with a shared fake-context harness (`tests/harness.ts`).
 
 ## 3. Contract details and decisions
 
@@ -249,7 +249,7 @@ Evidence to record: mock request logs (`tools`, `lastToolChars`, `userMessageTex
 12. **Data at rest**: local store is unencrypted; no retention/VACUUM automation; ledger/change log are append-only and survive purge; the DSH data directory is not a backup. Store README's durability caveats apply.
 13. **Config validation strictness**: out-of-range numeric config values throw (rather than silently clamping) by design (D7/README); users upgrading from probe configs will see unknown-key warnings for removed probe keys (`observationDir`, `replaceToolNames`, `replaceMinChars`, `injectResumeNote`, …) but activation proceeds; `resumeNoteOnCompaction: true` is refused explicitly.
 14. **Probe-era docs** (`docs/phase0-report.md`, `docs/probe/*`, walk docs) remain historical and describe the probe surface; they were intentionally not rewritten (brief). `packages/dsh/README.md` and this note are the production reference.
-15. **Packaging metadata** (locale/icon/detail/version/tarball) is TL-04; `package.json` stays version `0.0.1` here and `files` lists only `lib`, `cordis.patch.yml`, `README.md` until TL-04 extends it.
+15. **Packaging metadata** landed in TL-04: `package.json` is version `0.1.0`; `files`/exports include the locale, detail docs, preview, icon, README and LICENSE; the packed tarball is `agenticos-tessera-dsh-0.1.0.tgz` (10 files) and is installed in the desktop profile. See `docs/probe/evidence/tessera-local/release.txt`.
 
 ## 8. Resume instructions
 
@@ -261,5 +261,16 @@ Evidence to record: mock request logs (`tools`, `lastToolChars`, `userMessageTex
   pnpm --filter @agenticos/tessera-dsh build
   node scripts/check-boundary.mjs
   ```
-  Then coordinator: merge after review, full gate (`pnpm build && pnpm typecheck && pnpm test`), run the W-TL-02…W-TL-05 recipes above (isolated `DSH_HOME`), then TL-04 packaging and regular-profile install.
+  Coordinator completed: merged (`17cd308` adapter, `95d96eb` packaging), full gate (`pnpm build && pnpm typecheck && pnpm test`) green, W-TL-02…W-TL-05 live-verified on DSH 0.3.0-rc.4, and the 0.1.0 tarball installed in the regular desktop profile via `plugin_manager install_bundle`. See `docs/probe/evidence/tessera-local/README.md`.
 - **If a review finding touches behavior:** edit `packages/dsh/src/**`, add/adjust tests in `packages/dsh/tests/**`, rerun the four scoped gates; update this note/ledger and commit on `lane/dsh-adapter`. Do not modify `packages/store-sqlite` or `packages/core` without a proven blocker and coordinator approval.
+
+## 9. Coordinator live verification (G2, 2026-12-18)
+
+- Final merged main `95d96eb`; full gate **276 tests** (core 31, service 9, store 81, client 6, dsh 149), build 278,900 bytes, boundary OK.
+- W-TL-02: 26 tools, auto-capture → 950-char pointer for a 6,020-char `pwsh` result, `ctx_get` recovered the full content, `ctx_search` found it; small pass-through, unreachable-remote fail-open and capture-only runs preserved original content.
+- W-TL-03: same-cwd search 1 hit, different-cwd search 0 hits, cross-workspace `ctx_get` NOT_FOUND.
+- W-TL-04: checkpoint save/load/list, model-visible resume note on `--session-id` resume, no note for a new session.
+- W-TL-05: admin overlay (29 tools, doctor 22/22 checks ok, stats, purge dry-run), `execToolEnabled:true` refused (23 tools), PTC root with `ctx_search`/`ctx_get` bindings; `plugin_manager install_bundle` of `agenticos-tessera-dsh-0.1.0.tgz` → `application: applied`.
+- In the live desktop session the 70-tool list (contains `ctx_search`, `ctx_get`, `ctx_resume`; no `ctx_execute`, admin or probe tools) was automatically captured into artifact `art_0f5ed16da4d6def7dfa7302881e7157a` and replaced by a verified pointer.
+- Raw evidence: `docs/probe/evidence/tessera-local/` (`README.md`, `live-regular-profile.txt`, `release.txt`, `w-tl-01`…`w-tl-05`).
+- Rendered Plugins page/icon/detail remain unverified (authenticated GUI unavailable); hosted cloud `OPS-01` remains owner-only.

@@ -1,0 +1,17 @@
+- id: tessera-dsh
+  name: '@agenticos/tessera-dsh'
+  config:
+    captureEnabled: true
+    replaceLargeResults: true
+    captureMinChars: 4000
+    replacePreviewChars: 480
+    excludeTools: []
+    resumeNoteEnabled: false
+    adminTools: false
+    execToolEnabled: false
+    ledgerUsage: false
+    ledgerRetrieval: false
+    principalId: dsh
+    remoteUrl: 'http://127.0.0.1:8799'
+    remoteToken: 'unreachable-token'
+    remoteTimeoutMs: 500

@@ -1,0 +1,48 @@
+Tessera Local — regular-profile install and live session evidence
+Date: 2026-12-18 (late ET) / 2026-12-19 UTC
+Tessera final main: 95d96eb2777b01a9c71e0bda4b1b7e17ed33a362
+Bundle: @agenticos/tessera-dsh 0.1.0
+Install target: C:\Workspace\agenticos\.dsh\releases\agenticos-tessera-dsh-0.1.0.tgz
+
+1) plugin_manager install_bundle result
+   stage: enable
+   target: @agenticos/tessera-dsh
+   enabled: true
+   changed: true
+   application: applied
+   bundle: @agenticos/tessera-dsh
+   version: 0.1.0
+   warnings: []
+
+2) Profile dependency (desktop profile package.json)
+   @agenticos/tessera-dsh = file:C:/Workspace/agenticos/.dsh/releases/agenticos-tessera-dsh-0.1.0.tgz
+
+3) Installed package files under ~/.dsh/profiles/desktop/node_modules/@agenticos/tessera-dsh
+   docs/ lib/ locale/ cordis.patch.yml icon.svg LICENSE package.json README.md
+   version 0.1.0; exports ., ./locale/*.json, ./icon, ./package.json
+   locale/en.json, icon.svg, docs/DETAIL.md, docs/preview.svg present
+
+4) Live config row (cordis_inspect Config.listConfigs, host)
+   id: include:tessera-dsh
+   patchId: tessera-dsh
+   name: @agenticos/tessera-dsh
+   status: absent   (raw validation; no native Config schema)
+
+5) Live tool list + automatic capture in the current desktop session
+   cordis_inspect Tool.listTools was called; its 81,425-char result was
+   automatically captured by Tessera and replaced for the model with a pointer:
+     artifact: art_0f5ed16da4d6def7dfa7302881e7157a
+     workspace: ws_dsh_ed5f8f36f4a3674ffc4b0eda
+     size: 81425 chars, 81869 UTF-8 bytes, 1 text block; searchable=true; read-back verified=true
+   Direct read of the stored content file for that artifact:
+     tool count: 70
+     ctx tools: ctx_search, ctx_get, ctx_resume
+     ctx_execute: absent
+     admin tools (ctx_stats, ctx_doctor, ctx_purge): absent (adminTools default false)
+     tessera_probe*: absent
+   A second Tool.listTools call deduplicated to the same artifact.
+
+6) Not verified here
+   - Rendered Plugins page / plugin icon / detail document / preview SVG (authenticated GUI not available to the agent)
+   - Real LLM provider, remote service/TLS, hosted cloud (OPS-01 owner-only)
+   - New-session tool availability was not tested from a separate session; the current session already has the three ctx tools and the plugin is applied/enabled for the profile.

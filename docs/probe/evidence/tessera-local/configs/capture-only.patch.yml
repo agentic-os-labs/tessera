@@ -1,0 +1,14 @@
+- id: tessera-dsh
+  name: '@agenticos/tessera-dsh'
+  config:
+    captureEnabled: true
+    replaceLargeResults: false
+    captureMinChars: 4000
+    replacePreviewChars: 480
+    excludeTools: []
+    resumeNoteEnabled: true
+    adminTools: false
+    execToolEnabled: false
+    ledgerUsage: true
+    ledgerRetrieval: true
+    principalId: dsh

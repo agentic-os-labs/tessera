@@ -1,0 +1,19 @@
+[
+  {
+    "tool": "ctx_doctor",
+    "args": {}
+  },
+  {
+    "tool": "ctx_stats",
+    "args": {}
+  },
+  {
+    "tool": "ctx_purge",
+    "args": {
+      "everything": true
+    }
+  },
+  {
+    "text": "admin complete"
+  }
+]
