@@ -269,4 +269,29 @@ describe('substring-free search helpers shared by fake and SQLite', () => {
     expect(Array.from(noTerm).length).toBeLessThanOrEqual(12);
     expect(noTerm.startsWith('abcdefghij')).toBe(true);
   });
+
+  it('anchors snippets on token starts, not on a query term inside a longer token', () => {
+    const source = `${'fill '.repeat(20)}start ${'pad '.repeat(20)}target ${'tail '.repeat(40)}`;
+    const snippet = buildSnippet(source, ['tar'], 60);
+    // 'tar' is a prefix of the token 'target' but only a substring of 'start'; the token-start rule anchors on 'target'.
+    expect(snippet).toContain('target');
+    expect(snippet).not.toContain('start');
+    expect(Array.from(snippet).length).toBeLessThanOrEqual(62);
+    expect(snippet.startsWith('…')).toBe(true);
+  });
+
+  it('maps anchors correctly in code points when lowercasing changes string length', () => {
+    // 'İ'.toLowerCase() expands to two code points ('i' + combining dot), so raw lowercased string indices
+    // drift from source code-point offsets. The token scan must keep the original source coordinates.
+    const source = `${'İ'.repeat(20)} marker ${'x'.repeat(200)}`;
+    const markerPoint = Array.from(source.slice(0, source.indexOf('marker'))).length;
+    expect(markerPoint).toBe(21);
+    const snippet = buildSnippet(source, ['marker'], 30);
+    expect(snippet).toContain('marker');
+    expect(Array.from(snippet).length).toBeLessThanOrEqual(32);
+    // The 30-code-point payload must cover the marker at code point 21 (window 11..41).
+    expect(snippet.startsWith('…')).toBe(true);
+    expect(snippet.indexOf('marker')).toBeGreaterThanOrEqual(11);
+    expect(snippet.indexOf('marker')).toBeLessThan(41);
+  });
 });

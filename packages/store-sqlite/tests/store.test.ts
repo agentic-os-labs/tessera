@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { TesseraError } from '@agenticos/tessera-core';
+import { TesseraError, canonicalContent } from '@agenticos/tessera-core';
 import { SQLITE_SCHEMA_VERSION, createSqliteTessera } from '../src/index.js';
 import { assertFts5Available } from '../src/sqlite/schema.js';
 import {
@@ -19,6 +19,7 @@ import {
   contentFileNames,
   execOnDatabase,
   findContentFileByText,
+  makeStoredContent,
   queryOnDatabase,
   runOnDatabase,
 } from './helpers.js';
@@ -73,7 +74,7 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     expect(doctor.checks.find((check) => check.name === 'search-index')?.detail).toBe('sqlite-fts5');
     expect(doctor.checks.find((check) => check.name === 'change-log')?.detail).toBe('sqlite');
 
-    const diagnostics = handle.diagnostics();
+    const diagnostics = await handle.diagnostics();
     expect(diagnostics.ok).toBe(true);
     expect(diagnostics.dataDir).toBe(resolve(dataDir));
     expect(diagnostics.databasePath).toBe(handle.paths.databasePath);
@@ -109,8 +110,8 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
 
     // The durability knob is explicit and reported.
     const normal = fixture.open({ synchronous: 'normal' });
-    expect(normal.diagnostics().synchronous).toBe('normal');
-    expect(normal.diagnostics().ok).toBe(true);
+    expect((await normal.diagnostics()).synchronous).toBe('normal');
+    expect((await normal.diagnostics()).ok).toBe(true);
   });
 
   it('rejects invalid options with typed errors and fails clearly on corrupt or unopenable data directories', () => {
@@ -163,10 +164,10 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     expect(queryOnDatabase<{ n: number }>(join(dir, 'tessera.sqlite'), 'SELECT count(*) AS n FROM schema_migrations')[0]!.n).toBe(1);
 
     const second = fixture.open({ dataDir: dir });
-    expect(second.diagnostics().ok).toBe(true);
+    expect((await second.diagnostics()).ok).toBe(true);
     await second.close();
     const third = fixture.open({ dataDir: dir });
-    expect(third.diagnostics().ok).toBe(true);
+    expect((await third.diagnostics()).ok).toBe(true);
     await third.close();
     expect(queryOnDatabase<{ n: number }>(join(dir, 'tessera.sqlite'), 'SELECT count(*) AS n FROM schema_migrations')[0]!.n).toBe(1);
     expect(queryOnDatabase<{ user_version: number }>(join(dir, 'tessera.sqlite'), 'PRAGMA user_version')[0]!.user_version).toBe(1);
@@ -199,8 +200,8 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     await handle.close();
     await handle.close(); // idempotent
 
-    expect(() => handle.diagnostics()).toThrowError(TesseraError);
-    expectTesseraError(() => handle.diagnostics(), 'UNAVAILABLE', /closed/i);
+    // diagnostics() is async and serialized through the store queue; closed stores reject with UNAVAILABLE.
+    await expect(handle.diagnostics()).rejects.toMatchObject({ code: 'UNAVAILABLE', message: /closed/i });
     await expect(capture(handle, 'after close')).rejects.toMatchObject({ code: 'UNAVAILABLE', message: /closed/i });
     await expect(handle.tessera.search({ workspaceId: WORKSPACE, query: 'before' })).rejects.toMatchObject({ code: 'UNAVAILABLE' });
     await expect(handle.tessera.get({ workspaceId: WORKSPACE, artifactId: ingested.artifact.id })).rejects.toMatchObject({
@@ -258,7 +259,7 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     expect(existsSync(join(dir, 'tessera.sqlite'))).toBe(true);
 
     const second = fixture.open({ dataDir: dir });
-    expect(second.diagnostics()).toMatchObject({ ok: true, schemaVersion: 1, artifacts: 2, contents: 2, chunks: 2, contentFiles: 2 });
+    expect(await second.diagnostics()).toMatchObject({ ok: true, schemaVersion: 1, artifacts: 2, contents: 2, chunks: 2, contentFiles: 2 });
     expect((await second.tessera.get({ workspaceId: WORKSPACE, artifactId: alpha.artifact.id })).blocks).toEqual([
       { kind: 'text', text: 'durable alpha content' },
     ]);
@@ -292,7 +293,7 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
 
     const third = fixture.open({ dataDir: dir });
     expect((await third.tessera.search({ workspaceId: WORKSPACE, query: 'gamma' })).hits).toHaveLength(1);
-    expect(third.diagnostics()).toMatchObject({ ok: true, artifacts: 3, contents: 3, contentFiles: 3 });
+    expect(await third.diagnostics()).toMatchObject({ ok: true, artifacts: 3, contents: 3, contentFiles: 3 });
   });
 
   it('stores immutable content files keyed by workspace + hash and deduplicates storage', async () => {
@@ -302,13 +303,13 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     const sameAgain = await capture(handle, 'content file alpha');
     expect(sameAgain.artifact.id).toBe(alpha.artifact.id);
     expect(contentFileNames(paths.dataDir)).toHaveLength(1);
-    expect(handle.diagnostics()).toMatchObject({ artifacts: 1, contents: 1, contentFiles: 1, chunks: 1 });
+    expect(await handle.diagnostics()).toMatchObject({ artifacts: 1, contents: 1, contentFiles: 1, chunks: 1 });
 
     const otherWorkspace = await capture(handle, 'content file alpha', { workspaceId: 'ws_other_file' });
     expect(otherWorkspace.artifact.id).not.toBe(alpha.artifact.id);
     expect(otherWorkspace.artifact.contentHash).toBe(alpha.artifact.contentHash);
     expect(contentFileNames(paths.dataDir)).toHaveLength(2);
-    expect(handle.diagnostics()).toMatchObject({ artifacts: 2, contents: 2, contentFiles: 2, chunks: 2 });
+    expect(await handle.diagnostics()).toMatchObject({ artifacts: 2, contents: 2, contentFiles: 2, chunks: 2 });
 
     // Layout: content/<sha256(key)>.json contains the exact StoredContent payload.
     const located = findContentFileByText(paths.dataDir, 'content file alpha');
@@ -346,13 +347,13 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     const alphaRaw = readFileSync(alphaFile.path);
     const betaRaw = readFileSync(betaFile.path);
     const alphaKey = `${WORKSPACE}:${alpha.artifact.contentHash}`;
-    expect(handle.diagnostics()).toMatchObject({ ok: true, artifacts: 2, contents: 2, chunks: 2, contentFiles: 2 });
-    expect(handle.diagnostics().checks.every((check) => check.ok)).toBe(true);
+    expect(await handle.diagnostics()).toMatchObject({ ok: true, artifacts: 2, contents: 2, chunks: 2, contentFiles: 2 });
+    expect((await handle.diagnostics()).checks.every((check) => check.ok)).toBe(true);
 
     // Orphan content files and stale temp files are reported but never treated as data.
     writeFileSync(join(paths.contentDir, 'orphan-deadbeef.json'), '{}');
     writeFileSync(join(paths.contentDir, '.tmp-stale'), 'partial');
-    const withOrphans = handle.diagnostics();
+    const withOrphans = await handle.diagnostics();
     expect(withOrphans.ok).toBe(false);
     expect(withOrphans.orphanContentFiles).toBe(2);
     expect(withOrphans.contentFiles).toBe(3);
@@ -361,7 +362,7 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     expect((await handle.tessera.get({ workspaceId: WORKSPACE, artifactId: alpha.artifact.id })).artifact.id).toBe(alpha.artifact.id);
     const orphanRepair = await handle.repair();
     expect(orphanRepair).toMatchObject({ ok: true, orphanFilesRemoved: 2 });
-    expect(handle.diagnostics()).toMatchObject({ ok: true, orphanContentFiles: 0, contentFiles: 2 });
+    expect(await handle.diagnostics()).toMatchObject({ ok: true, orphanContentFiles: 0, contentFiles: 2 });
     expect(contentDirEntries(paths.dataDir)).toHaveLength(2);
 
     // Missing content file: get() fails with UNAVAILABLE; search is repaired only by repair().
@@ -370,7 +371,7 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
       code: 'UNAVAILABLE',
       message: /content|missing|unavailable/i,
     });
-    const missing = handle.diagnostics();
+    const missing = await handle.diagnostics();
     expect(missing.ok).toBe(false);
     expect(missing.missingContentFiles).toBe(1);
     expect(missing.corruptContentFiles).toBe(0);
@@ -384,7 +385,7 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     expect(await handle.tessera.search({ workspaceId: WORKSPACE, query: 'alphamarker' })).toMatchObject({ hits: [] });
     expect((await handle.tessera.search({ workspaceId: WORKSPACE, query: 'betamarker' })).hits).toHaveLength(1);
     expect(await handle.ports.artifacts.get(WORKSPACE, alpha.artifact.id)).toMatchObject({ searchable: false });
-    expect(handle.diagnostics()).toMatchObject({ ok: false, missingContentFiles: 1 });
+    expect(await handle.diagnostics()).toMatchObject({ ok: false, missingContentFiles: 1 });
 
     // Restoring the authoritative file lets repair() rebuild the index and the searchable flag.
     writeFileSync(alphaFile.path, alphaRaw);
@@ -395,14 +396,14 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     ]);
     expect(await handle.ports.artifacts.get(WORKSPACE, alpha.artifact.id)).toMatchObject({ searchable: true });
     expect((await handle.tessera.search({ workspaceId: WORKSPACE, query: 'alphamarker' })).hits).toHaveLength(1);
-    expect(handle.diagnostics().ok).toBe(true);
+    expect((await handle.diagnostics()).ok).toBe(true);
 
     // Corrupt (non-JSON) content: get() refuses to return data; repair reports and de-indexes.
     writeFileSync(betaFile.path, '{not valid json');
     await expect(handle.tessera.get({ workspaceId: WORKSPACE, artifactId: (await handle.ports.artifacts.listByWorkspace(WORKSPACE)).find((artifact) => artifact.contentHash !== alpha.artifact.contentHash)!.id })).rejects.toMatchObject({
       code: 'UNAVAILABLE',
     });
-    const corrupt = handle.diagnostics();
+    const corrupt = await handle.diagnostics();
     expect(corrupt.ok).toBe(false);
     expect(corrupt.corruptContentFiles).toBe(1);
     expect(corrupt.missingContentFiles).toBe(0);
@@ -425,7 +426,7 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
       code: 'UNAVAILABLE',
       message: /integrity|hash|corrupt|mismatch/i,
     });
-    expect(handle.diagnostics()).toMatchObject({ ok: false, corruptContentFiles: 1 });
+    expect(await handle.diagnostics()).toMatchObject({ ok: false, corruptContentFiles: 1 });
     expect(await handle.repair()).toMatchObject({ ok: false, contentsCorrupt: [alphaKey] });
     expect((await handle.tessera.search({ workspaceId: WORKSPACE, query: 'alphamarker' })).hits).toEqual([]);
     writeFileSync(alphaFile.path, alphaRaw);
@@ -448,7 +449,7 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
       code: 'NOT_FOUND',
       message: /unavailable|content/i,
     });
-    const before = handle.diagnostics();
+    const before = await handle.diagnostics();
     expect(before.ok).toBe(false);
     expect(before.missingContentFiles).toBe(1);
     expect(before.contents).toBe(0);
@@ -456,7 +457,7 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     const repair = await handle.repair();
     expect(repair).toMatchObject({ ok: true, contentsMissing: [], contentsCorrupt: [], chunksRebuilt: 1 });
     expect(repair.contentsRecovered).toBe(1);
-    expect(handle.diagnostics()).toMatchObject({ ok: true, contents: 1, artifacts: 1, chunks: 1, contentFiles: 1, missingContentFiles: 0 });
+    expect(await handle.diagnostics()).toMatchObject({ ok: true, contents: 1, artifacts: 1, chunks: 1, contentFiles: 1, missingContentFiles: 0 });
     expect((await handle.tessera.get({ workspaceId: WORKSPACE, artifactId: alpha.artifact.id })).blocks).toEqual([
       { kind: 'text', text: 'recover metadata alpha' },
     ]);
@@ -465,9 +466,71 @@ describe('SQLite store lifecycle, layout, migrations and diagnostics', () => {
     // A recovered metadata row is durable across reopen.
     await handle.close();
     const reopened = fixture.open({ dataDir: paths.dataDir });
-    expect(reopened.diagnostics()).toMatchObject({ ok: true, contents: 1, artifacts: 1, chunks: 1, contentFiles: 1 });
+    expect(await reopened.diagnostics()).toMatchObject({ ok: true, contents: 1, artifacts: 1, chunks: 1, contentFiles: 1 });
     expect((await reopened.tessera.get({ workspaceId: WORKSPACE, artifactId: alpha.artifact.id })).blocks).toEqual([
       { kind: 'text', text: 'recover metadata alpha' },
     ]);
+  });
+
+  it('binds content files to the canonical key, the authoritative row hash and the derived file name', async () => {
+    const handle = fixture.open();
+    const { paths } = handle;
+    const alpha = await capture(handle, 'binding alpha content');
+    const key = `${WORKSPACE}:${alpha.artifact.contentHash}`;
+    const file = findContentFileByText(paths.dataDir, 'binding alpha content');
+    const originalRaw = readFileSync(file.path);
+
+    // 1. Tampered file with a recomputed internal hash: hash(blocks) === file.contentHash holds,
+    //    but the hash no longer matches the authoritative `contents` row / canonical key.
+    const tamperedText = 'binding alpha content TAMPERED';
+    const tamperedBlocks = [{ kind: 'text' as const, text: tamperedText }];
+    const recomputedHash = createHash('sha256').update(canonicalContent(tamperedBlocks), 'utf8').digest('hex');
+    writeFileSync(
+      file.path,
+      JSON.stringify({
+        ...file.content,
+        blocks: tamperedBlocks,
+        contentHash: recomputedHash,
+        byteSize: new TextEncoder().encode(tamperedText).byteLength,
+      }),
+    );
+    await expect(handle.tessera.get({ workspaceId: WORKSPACE, artifactId: alpha.artifact.id })).rejects.toMatchObject({
+      code: 'UNAVAILABLE',
+      message: /integrity|hash|mismatch|expected|correct|key/i,
+    });
+    expect(await handle.diagnostics()).toMatchObject({ ok: false, corruptContentFiles: 1 });
+    expect(await handle.repair()).toMatchObject({ ok: false, contentsCorrupt: [key] });
+    expect((await handle.tessera.search({ workspaceId: WORKSPACE, query: 'binding' })).hits).toEqual([]);
+    writeFileSync(file.path, originalRaw);
+    expect(await handle.repair()).toMatchObject({ ok: true, contentsCorrupt: [], chunksRebuilt: 1 });
+    expect((await handle.tessera.search({ workspaceId: WORKSPACE, query: 'binding' })).hits).toHaveLength(1);
+
+    // 2. Path traversal: a metadata row pointing outside content/ must never be followed, even
+    //    when the outside file is a valid payload for the same key.
+    const outsidePath = join(paths.dataDir, 'outside-content.json');
+    writeFileSync(outsidePath, originalRaw);
+    runOnDatabase(paths.databasePath, 'UPDATE contents SET file_name = ? WHERE key = ?', '../outside-content.json', key);
+    await expect(handle.tessera.get({ workspaceId: WORKSPACE, artifactId: alpha.artifact.id })).rejects.toMatchObject({
+      code: 'UNAVAILABLE',
+      message: /file_name|file name|derived|traversal|corrupt|metadata/i,
+    });
+    expect(await handle.diagnostics()).toMatchObject({ ok: false, corruptContentFiles: 1 });
+    expect(await handle.repair()).toMatchObject({ ok: false, contentsCorrupt: [key] });
+    expect((await handle.tessera.search({ workspaceId: WORKSPACE, query: 'binding' })).hits).toEqual([]);
+    expect(existsSync(outsidePath)).toBe(true);
+    // Restoring the derived file name lets repair recover the index.
+    runOnDatabase(paths.databasePath, 'UPDATE contents SET file_name = ? WHERE key = ?', file.name, key);
+    expect(await handle.repair()).toMatchObject({ ok: true, contentsCorrupt: [], chunksRebuilt: 1 });
+    expect((await handle.tessera.search({ workspaceId: WORKSPACE, query: 'binding' })).hits).toHaveLength(1);
+    expect((await handle.tessera.get({ workspaceId: WORKSPACE, artifactId: alpha.artifact.id })).blocks).toEqual([
+      { kind: 'text', text: 'binding alpha content' },
+    ]);
+
+    // 3. Content keys must be the canonical workspace:contentHash form the core uses.
+    const stored = await makeStoredContent(WORKSPACE, [{ kind: 'text', text: 'non canonical key' }]);
+    await expect(handle.ports.contentStore.put({ ...stored, key: 'custom-key' })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      message: /key|canonical|workspace/i,
+    });
   });
 });

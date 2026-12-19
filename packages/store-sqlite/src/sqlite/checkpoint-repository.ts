@@ -29,19 +29,70 @@ interface CheckpointRow {
 
 const CHECKPOINT_COLUMNS =
   'workspace_id, session_id, id, revision, previous_checkpoint_id, title, items, created_by, created_at, updated_at';
+const ITEM_KINDS: readonly CheckpointItem['kind'][] = ['goal', 'decision', 'fact', 'next-step', 'open-question'];
+
+/** Validates stored checkpoint items (evidence included) so JSON read casts cannot smuggle bad shapes. */
+function validateItems(value: unknown, label: string, code: 'INVALID_ARGUMENT' | 'UNAVAILABLE'): CheckpointItem[] {
+  if (!Array.isArray(value)) throw new TesseraError(code, `${label} must be an array`);
+  for (const [index, item] of value.entries()) {
+    if (item === null || typeof item !== 'object') throw new TesseraError(code, `${label}[${index}] must be an object`);
+    const candidate = item as { id?: unknown; kind?: unknown; text?: unknown; evidence?: unknown };
+    if (typeof candidate.id !== 'string' || candidate.id.trim().length === 0) {
+      throw new TesseraError(code, `${label}[${index}].id must be a non-empty string`);
+    }
+    if (typeof candidate.kind !== 'string' || !(ITEM_KINDS as readonly string[]).includes(candidate.kind)) {
+      throw new TesseraError(code, `${label}[${index}].kind must be one of ${ITEM_KINDS.join(', ')}`);
+    }
+    if (typeof candidate.text !== 'string' || candidate.text.trim().length === 0) {
+      throw new TesseraError(code, `${label}[${index}].text must be a non-empty string`);
+    }
+    if (candidate.evidence !== undefined) {
+      if (!Array.isArray(candidate.evidence)) throw new TesseraError(code, `${label}[${index}].evidence must be an array`);
+      for (const [evidenceIndex, reference] of candidate.evidence.entries()) {
+        const field = `${label}[${index}].evidence[${evidenceIndex}]`;
+        if (reference === null || typeof reference !== 'object') throw new TesseraError(code, `${field} must be an object`);
+        const evidence = reference as {
+          artifactId?: unknown;
+          blockIndex?: unknown;
+          start?: unknown;
+          end?: unknown;
+          chunkId?: unknown;
+          note?: unknown;
+          path?: unknown;
+        };
+        if (typeof evidence.artifactId !== 'string' || evidence.artifactId.trim().length === 0) {
+          throw new TesseraError(code, `${field}.artifactId must be a non-empty string`);
+        }
+        if (evidence.blockIndex !== undefined && (typeof evidence.blockIndex !== 'number' || !Number.isSafeInteger(evidence.blockIndex) || evidence.blockIndex < 0)) {
+          throw new TesseraError(code, `${field}.blockIndex must be a non-negative integer`);
+        }
+        for (const bound of ['start', 'end'] as const) {
+          if (evidence[bound] !== undefined && (typeof evidence[bound] !== 'number' || !Number.isSafeInteger(evidence[bound]) || (evidence[bound] as number) < 0)) {
+            throw new TesseraError(code, `${field}.${bound} must be a non-negative integer`);
+          }
+        }
+        if (typeof evidence.start === 'number' && typeof evidence.end === 'number' && evidence.end < evidence.start) {
+          throw new TesseraError(code, `${field} has an invalid span (end < start)`);
+        }
+      }
+    }
+  }
+  return value as CheckpointItem[];
+}
 
 function rowToCheckpoint(row: CheckpointRow): Checkpoint {
   const label = `checkpoint ${row.workspace_id}/${row.id}`;
   const items = parseStoredJson<unknown>(row.items, `${label} items`);
-  if (!Array.isArray(items)) throw new TesseraError('UNAVAILABLE', `${label}: stored items are corrupt`);
+  const revision = Number(row.revision);
+  if (!Number.isSafeInteger(revision) || revision < 1) throw new TesseraError('UNAVAILABLE', `${label}: stored revision is corrupt`);
   return {
     id: row.id,
     workspaceId: row.workspace_id,
     sessionId: row.session_id,
-    revision: Number(row.revision),
+    revision,
     ...(row.previous_checkpoint_id === null ? {} : { previousCheckpointId: row.previous_checkpoint_id }),
     ...(row.title === null ? {} : { title: row.title }),
-    items: items as CheckpointItem[],
+    items: validateItems(items, `${label} items`, 'UNAVAILABLE'),
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -68,7 +119,7 @@ function validateCheckpointForSave(checkpoint: Checkpoint, expectedRevision: num
     revision,
     ...(previousCheckpointId === undefined ? {} : { previousCheckpointId }),
     ...(title === undefined ? {} : { title }),
-    items: checkpoint.items,
+    items: validateItems(checkpoint.items, 'checkpoint.items', 'INVALID_ARGUMENT'),
     createdBy,
     createdAt,
     updatedAt,

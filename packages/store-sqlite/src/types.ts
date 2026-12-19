@@ -118,8 +118,14 @@ export interface SqliteStore {
   describe(): BackendDescription;
   /** Verify content and rebuild the derived search index; see README. Safe to run on open or on demand. */
   repair(options?: RepairOptions): Promise<RepairReport>;
-  /** Synchronous health snapshot for doctor/diagnostics surfaces; fails if the store is closed. */
-  diagnostics(): StoreDiagnostics;
+  /**
+   * Health snapshot for doctor/diagnostics surfaces. Async and serialized through the store
+   * queue: it waits for any in-flight transaction/port call to finish, so it never observes
+   * uncommitted intermediate state (and never reports a transient false alarm during capture).
+   * Rejects with UNAVAILABLE if the store is closed or closing. Inside a `ports.transaction`
+   * callback it observes that transaction's uncommitted state (internal use only).
+   */
+  diagnostics(): Promise<StoreDiagnostics>;
   /**
    * Close the SQLite connection. Awaits in-flight Tessera operations and queued port calls;
    * new operations are rejected once closing starts. Idempotent.

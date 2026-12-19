@@ -45,6 +45,27 @@ function listContentDir(runtime: SqliteRuntime): string[] {
   }
 }
 
+function isCanonicalContentRow(row: { key: string; workspace_id: string; content_hash: string }): boolean {
+  return row.key === `${row.workspace_id}:${row.content_hash}`;
+}
+
+/**
+ * Drops and recreates the derived search tables (full rebuild). The FTS table is independent
+ * (its own rowids), so dropping `chunks` alone can leave orphan FTS rows that would collide
+ * with rebuilt chunk rowids; rebuilding both from scratch removes that class of inconsistency.
+ */
+function resetDerivedTables(runtime: SqliteRuntime): void {
+  runtime.db.exec('DROP TABLE IF EXISTS chunks_fts; DROP TABLE IF EXISTS chunks;');
+  runtime.db.exec(CHUNKS_TABLE_SQL);
+  runtime.db.exec(CHUNKS_FTS_SQL);
+}
+
+/** Scoped rebuild: clear the target workspace's chunks and any orphan FTS rows, keeping other workspaces intact. */
+async function clearWorkspaceIndex(runtime: SqliteRuntime, searchIndex: SqliteSearchIndex, workspaceId: string): Promise<void> {
+  runtime.db.exec('DELETE FROM chunks_fts WHERE rowid NOT IN (SELECT rowid FROM chunks)');
+  await searchIndex.deleteWorkspace(workspaceId);
+}
+
 /**
  * Verifies authoritative content, optionally rebuilds the derived search projection from
  * artifacts + content files, recovers lost content metadata rows, and cleans orphan files.
@@ -65,9 +86,20 @@ export async function repairStore(runtime: SqliteRuntime, options: RepairOptions
 
   return runtime.transaction('repair', async () => {
     const db = runtime.db;
-    // Recreate the derived search tables if they were lost; they hold no authoritative data.
-    db.exec(CHUNKS_TABLE_SQL);
-    db.exec(CHUNKS_FTS_SQL);
+    // Recreate/clear the derived search tables. A full rebuild starts from empty derived tables;
+    // a scoped rebuild keeps other workspaces and only clears the target plus orphan FTS rows.
+    if (rebuildSearch) {
+      if (workspaceFilter === undefined) {
+        resetDerivedTables(runtime);
+      } else {
+        db.exec(CHUNKS_TABLE_SQL);
+        db.exec(CHUNKS_FTS_SQL);
+      }
+    } else {
+      // Verify-only passes still tolerate a missing derived table; no derived rows are touched.
+      db.exec(CHUNKS_TABLE_SQL);
+      db.exec(CHUNKS_FTS_SQL);
+    }
 
     const warnings: string[] = [];
     const pending = runtime.retryPendingCleanup();
@@ -89,7 +121,11 @@ export async function repairStore(runtime: SqliteRuntime, options: RepairOptions
     const missing = new Set<string>();
     const corrupt = new Set<string>();
     for (const row of scopedContentRows) {
-      const inspected = inspectContentFile(runtime, row.key, row.file_name);
+      if (!isCanonicalContentRow(row)) {
+        corrupt.add(row.key);
+        continue;
+      }
+      const inspected = inspectContentFile(runtime, row.key, row.file_name, row.content_hash);
       if (inspected.status === 'missing') missing.add(row.key);
       else if (inspected.status === 'corrupt') corrupt.add(row.key);
     }
@@ -99,16 +135,21 @@ export async function repairStore(runtime: SqliteRuntime, options: RepairOptions
     const searchIndex = new SqliteSearchIndex(runtime);
     const updateSearchable = db.prepare('UPDATE artifacts SET searchable = ? WHERE workspace_id = ? AND id = ?');
 
-    if (rebuildSearch) {
-      for (const workspaceId of targetWorkspaces) await searchIndex.deleteWorkspace(workspaceId);
+    if (rebuildSearch && workspaceFilter !== undefined) {
+      await clearWorkspaceIndex(runtime, searchIndex, workspaceFilter);
     }
 
     for (const artifact of targetArtifacts) {
       const key = `${artifact.workspaceId}:${artifact.contentHash}`;
       const row = contentByKey.get(key);
-      // A missing metadata row is recoverable when the immutable file is present and valid;
-      // a missing file is not (the artifact content is genuinely gone).
-      const inspected: ContentInspection = inspectContentFile(runtime, key, row?.file_name);
+      let inspected: ContentInspection;
+      if (row !== undefined && (!isCanonicalContentRow(row) || row.workspace_id !== artifact.workspaceId || row.content_hash !== artifact.contentHash)) {
+        // Metadata row does not describe this artifact's authoritative content: never trust the file.
+        inspected = { status: 'corrupt', path: join(runtime.paths.contentDir, contentFileNameFor(key)), reason: 'contents row does not match the artifact workspace/content hash' };
+      } else {
+        // Always bind the file to the artifact's authoritative content hash as well as its own.
+        inspected = inspectContentFile(runtime, key, row?.file_name, artifact.contentHash);
+      }
       if (inspected.status === 'ok') {
         if (row === undefined) {
           const fileName = contentFileNameFor(key);
@@ -149,7 +190,7 @@ export async function repairStore(runtime: SqliteRuntime, options: RepairOptions
           missing.delete(key);
         }
         if (rebuildSearch && artifact.searchable) {
-          // Unreadable content must not remain reported as searchable; chunks were cleared per workspace.
+          // Unreadable content must not remain reported as searchable; chunks were cleared above.
           updateSearchable.run(0, artifact.workspaceId, artifact.id);
           artifact.searchable = false;
         }
@@ -159,7 +200,9 @@ export async function repairStore(runtime: SqliteRuntime, options: RepairOptions
     let orphanFilesRemoved = 0;
     if (cleanOrphanFiles && workspaceFilter === undefined) {
       const expected = new Set<string>();
-      for (const row of contentByKey.values()) expected.add(row.file_name);
+      // Use the derived names only: a corrupt/forged contents.file_name must never protect an
+      // orphan or redirect cleanup outside content/.
+      for (const row of contentByKey.values()) expected.add(contentFileNameFor(row.key));
       for (const artifact of artifacts) expected.add(contentFileNameFor(`${artifact.workspaceId}:${artifact.contentHash}`));
       for (const name of listContentDir(runtime)) {
         if (expected.has(name)) continue;
@@ -189,13 +232,16 @@ export async function repairStore(runtime: SqliteRuntime, options: RepairOptions
   });
 }
 
-/** Synchronous health snapshot. Reads content files to verify missing/corrupt/tampered state. */
+/**
+ * Synchronous health snapshot. Reads and integrity-checks content files to verify
+ * missing/corrupt/tampered state. Callers go through `store.diagnostics()` (async, queued) so
+ * the snapshot never observes an uncommitted in-flight transaction.
+ */
 export function collectDiagnostics(
   runtime: SqliteRuntime,
   synchronous: 'full' | 'normal',
   backend: BackendDescription,
 ): StoreDiagnostics {
-  runtime.assertAccepting('diagnostics');
   const db = runtime.db;
 
   let schemaReadable = true;
@@ -239,14 +285,19 @@ export function collectDiagnostics(
   let contentCount = 0;
   let chunkCount = 0;
   let artifactRows: Array<{ workspace_id: string; content_hash: string }> = [];
-  let contentRows: Array<{ key: string; file_name: string }> = [];
+  let contentRows: Array<{ key: string; workspace_id: string; content_hash: string; file_name: string }> = [];
   let countsReadable = true;
   try {
     artifactCount = Number((db.prepare('SELECT count(*) AS n FROM artifacts').get() as { n: number }).n);
     contentCount = Number((db.prepare('SELECT count(*) AS n FROM contents').get() as { n: number }).n);
     chunkCount = Number((db.prepare('SELECT count(*) AS n FROM chunks').get() as { n: number }).n);
-    artifactRows = db.prepare('SELECT workspace_id, content_hash FROM artifacts').all() as Array<{ workspace_id: string; content_hash: string }>;
-    contentRows = db.prepare('SELECT key, file_name FROM contents').all() as Array<{ key: string; file_name: string }>;
+    artifactRows = db.prepare('SELECT workspace_id, content_hash FROM artifacts').all() as unknown as Array<{ workspace_id: string; content_hash: string }>;
+    contentRows = db.prepare('SELECT key, workspace_id, content_hash, file_name FROM contents').all() as unknown as Array<{
+      key: string;
+      workspace_id: string;
+      content_hash: string;
+      file_name: string;
+    }>;
   } catch {
     countsReadable = false;
   }
@@ -259,7 +310,7 @@ export function collectDiagnostics(
   }
   const contentByKey = new Map(contentRows.map((row) => [row.key, row]));
   const expected = new Set<string>();
-  for (const row of contentRows) expected.add(row.file_name);
+  for (const row of contentRows) expected.add(contentFileNameFor(row.key));
   for (const row of artifactRows) expected.add(contentFileNameFor(`${row.workspace_id}:${row.content_hash}`));
   const orphanFiles = entries.filter((name) => !expected.has(name));
   const contentFiles = entries.filter((name) => name.endsWith('.json') && !name.startsWith('.tmp-')).length;
@@ -267,16 +318,24 @@ export function collectDiagnostics(
   const missing = new Set<string>();
   const corrupt = new Set<string>();
   for (const row of contentRows) {
-    const inspected = inspectContentFile(runtime, row.key, row.file_name);
+    if (!isCanonicalContentRow(row)) {
+      corrupt.add(row.key);
+      continue;
+    }
+    const inspected = inspectContentFile(runtime, row.key, row.file_name, row.content_hash);
     if (inspected.status === 'missing') missing.add(row.key);
     else if (inspected.status === 'corrupt') corrupt.add(row.key);
   }
   for (const row of artifactRows) {
     const key = `${row.workspace_id}:${row.content_hash}`;
-    if (contentByKey.has(key)) continue;
-    // Without a `contents` row the ContentStore cannot resolve the artifact; a corrupt file is
-    // distinguished from a merely missing metadata row so repair/diagnostics stay actionable.
-    const inspected = inspectContentFile(runtime, key);
+    const contentRow = contentByKey.get(key);
+    if (contentRow !== undefined) {
+      // A content row exists for this artifact; the content-row pass above already verified it.
+      continue;
+    }
+    // Without a `contents` row the ContentStore cannot resolve the artifact; a corrupt file or a
+    // forged path is distinguished from a merely missing metadata row so repair/diagnostics stay actionable.
+    const inspected = inspectContentFile(runtime, key, undefined, row.content_hash);
     if (inspected.status === 'corrupt') corrupt.add(key);
     else missing.add(key);
   }

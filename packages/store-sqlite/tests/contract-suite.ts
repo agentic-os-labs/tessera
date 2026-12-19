@@ -1125,6 +1125,34 @@ export function defineContractSuite(title: string, factory: ContractBackendFacto
       expect('artifactId' in emptyLedger[1]!).toBe(false);
       expect((await empty.ports.changes.list(WS)).map((record) => record.kind)).toEqual(['artifact.ingested']);
 
+      // A raw Runner exception is wrapped as a typed INTERNAL TesseraError on both backends
+      // (the SQLite store's operation wrapper and, after this lane, the core itself agree).
+      const failingRunner: Runner = {
+        async run() {
+          throw new Error('runner exploded');
+        },
+      };
+      const failing = await open({ runner: failingRunner });
+      const failingSeed = await capture(failing, 'seed for failing runner');
+      const failingChanges = (await failing.ports.changes.list(WS)).length;
+      const failingLedger = (await failing.ports.ledger.list(WS)).length;
+      const runnerError = await matchError(
+        failing.tessera.analyze({
+          workspaceId: WS,
+          sessionId: SESSION,
+          principalId: PRINCIPAL,
+          artifactRefs: [{ workspaceId: WS, artifactId: failingSeed.artifact.id }],
+          language: 'javascript',
+          code: 'throw new Error("runner exploded")',
+        }),
+        'INTERNAL',
+      );
+      expect(runnerError.message).toMatch(/runner exploded/i);
+      expect(runnerError.message).toMatch(/runner failed/i);
+      expect((await failing.ports.changes.list(WS)).length).toBe(failingChanges);
+      expect((await failing.ports.ledger.list(WS)).length).toBe(failingLedger);
+      expect((await failing.tessera.search({ workspaceId: WS, query: 'analysis' })).hits).toEqual([]);
+
       await matchError(
         empty.tessera.analyze({
           workspaceId: WS,

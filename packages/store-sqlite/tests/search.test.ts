@@ -128,7 +128,7 @@ describe('SQLite FTS5 search safety, ordering and bounds', () => {
     expect(late.created).toBe(true);
     expect(await query('healthy')).toEqual([late.artifact.id]);
     expect((await handle.tessera.search({ workspaceId: WORKSPACE, query: 'alpha' })).hits).toHaveLength(1);
-    expect(handle.diagnostics()).toMatchObject({ ok: true, artifacts: 5, chunks: 5 });
+    expect(await handle.diagnostics()).toMatchObject({ ok: true, artifacts: 5, chunks: 5 });
   });
 
   it('handles very long queries and dense repeated terms without error or blow-up', async () => {
@@ -255,13 +255,6 @@ describe('SQLite FTS5 search safety, ordering and bounds', () => {
     for (const text of ['', '   ', '***', '\u0000']) {
       expect(await ports.search.search({ workspaceId: WORKSPACE, query: text })).toEqual({ hits: [], truncated: false });
     }
-    // Non-finite limits fall back to the default (8); negative limits clamp to 1; huge limits clamp to 50.
-    const defaulted = await ports.search.search({ workspaceId: WORKSPACE, query: 'direct', limit: Number.NaN });
-    expect(defaulted.hits).toHaveLength(1);
-    const negative = await ports.search.search({ workspaceId: WORKSPACE, query: 'direct', limit: -5 });
-    expect(negative.hits).toHaveLength(1);
-    const huge = await ports.search.search({ workspaceId: WORKSPACE, query: 'direct', limit: 10_000 });
-    expect(huge.hits).toHaveLength(1);
     // A tiny snippet cap still yields a bounded, non-empty, well-formed snippet.
     const tiny = await ports.search.search({ workspaceId: WORKSPACE, query: 'direct', maxSnippetChars: 0 });
     expect(tiny.hits).toHaveLength(1);
@@ -273,5 +266,45 @@ describe('SQLite FTS5 search safety, ordering and bounds', () => {
     expect(await ports.search.search({ workspaceId: WORKSPACE, query: 'direct', limit: 10 })).toEqual(
       await ports.search.search({ workspaceId: WORKSPACE, query: 'direct', limit: 10 }),
     );
+  });
+
+  it('enforces limit clamping and truncation with more than 50 matching chunks', async () => {
+    const handle = fixture.open();
+    const { ports } = handle;
+    // 55 matching chunks, so default/clamped limits and the truncated flag are actually exercised.
+    const chunks = Array.from({ length: 55 }, (_, index) =>
+      chunk(`art_limit_${String(index).padStart(2, '0')}:0`, `commonlimit token ${index} filler`),
+    );
+    await ports.search.indexChunks(chunks);
+
+    // Non-finite limit falls back to the default of 8.
+    const defaulted = await ports.search.search({ workspaceId: WORKSPACE, query: 'commonlimit', limit: Number.NaN });
+    expect(defaulted.hits).toHaveLength(8);
+    expect(defaulted.truncated).toBe(true);
+
+    // Negative/zero limits clamp to 1.
+    for (const limit of [-5, 0]) {
+      const clamped = await ports.search.search({ workspaceId: WORKSPACE, query: 'commonlimit', limit });
+      expect(clamped.hits, `limit ${limit}`).toHaveLength(1);
+      expect(clamped.truncated, `limit ${limit}`).toBe(true);
+    }
+
+    // Huge limits clamp to 50; 55 matches remain truncated.
+    for (const limit of [50, 51, 55, 10_000]) {
+      const clamped = await ports.search.search({ workspaceId: WORKSPACE, query: 'commonlimit', limit });
+      expect(clamped.hits, `limit ${limit}`).toHaveLength(50);
+      expect(clamped.truncated, `limit ${limit}`).toBe(true);
+    }
+
+    // With exactly 50 matches, limit 50 is complete (not truncated): the clamp boundary is observable.
+    for (let index = 50; index < 55; index += 1) {
+      expect(await ports.search.deleteByArtifact(WORKSPACE, `art_limit_${String(index).padStart(2, '0')}`)).toBe(1);
+    }
+    const exact = await ports.search.search({ workspaceId: WORKSPACE, query: 'commonlimit', limit: 50 });
+    expect(exact.hits).toHaveLength(50);
+    expect(exact.truncated).toBe(false);
+    const exactDefault = await ports.search.search({ workspaceId: WORKSPACE, query: 'commonlimit' });
+    expect(exactDefault.hits).toHaveLength(8);
+    expect(exactDefault.truncated).toBe(true);
   });
 });

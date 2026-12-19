@@ -17,6 +17,7 @@ import type {
   EvidenceRef,
   IngestInput,
   IngestResult,
+  JsonValue,
   LedgerEntry,
   LedgerEntryInput,
   PurgeReport,
@@ -566,16 +567,25 @@ export function createCore(ports: CorePorts, options: CoreOptions = {}): Tessera
     for (const ref of request.artifactRefs) {
       runnerArtifacts.push({ ref, content: await get(ref) });
     }
-    const result = await options.runner.run({
-      workspaceId: request.workspaceId,
-      ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
-      principalId: request.principalId,
-      artifacts: runnerArtifacts,
-      language: request.language,
-      code: request.code,
-      ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
-      ...(request.input === undefined ? {} : { input: request.input }),
-    });
+    let result: { output: ContentBlock[]; value?: JsonValue };
+    try {
+      result = await options.runner.run({
+        workspaceId: request.workspaceId,
+        ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
+        principalId: request.principalId,
+        artifacts: runnerArtifacts,
+        language: request.language,
+        code: request.code,
+        ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
+        ...(request.input === undefined ? {} : { input: request.input }),
+      });
+    } catch (error) {
+      // A host Runner may throw any value; surface a typed error consistently across stores.
+      if (error instanceof TesseraError) throw error;
+      throw new TesseraError('INTERNAL', `analysis runner failed: ${error instanceof Error ? error.message : String(error)}`, {
+        cause: error,
+      });
+    }
     if (!Array.isArray(result.output)) {
       throw new TesseraError('INTERNAL', 'runner returned no output block array');
     }

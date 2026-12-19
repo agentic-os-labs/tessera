@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { existsSync, unlinkSync } from 'node:fs';
+import { existsSync, realpathSync, unlinkSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { TesseraError, randomIds, systemClock, type Clock, type IdGenerator } from '@agenticos/tessera-core';
 import type { StorePaths } from '../types.js';
@@ -43,15 +44,49 @@ class OperationQueue {
  * transaction would block the event loop that has to finish that transaction. Sharing the queue
  * serialises them cooperatively. Cross-process contention still uses SQLite's busy timeout.
  */
-const sharedQueues = new Map<string, OperationQueue>();
+interface SharedQueue {
+  queue: OperationQueue;
+  refs: number;
+}
 
-function queueFor(databasePath: string): OperationQueue {
-  let queue = sharedQueues.get(databasePath);
-  if (queue === undefined) {
-    queue = new OperationQueue();
-    sharedQueues.set(databasePath, queue);
+const sharedQueues = new Map<string, SharedQueue>();
+
+/**
+ * Canonical queue key: the real path of the database file, lowercased on Windows. Raw path
+ * strings differ for case variants, 8.3 short names, junctions/symlinks and relative inputs,
+ * all of which name the same SQLite file; keying the shared queue by the raw string would split
+ * one database into two queues and reintroduce the in-process busy-wait deadlock across handles.
+ */
+export function canonicalQueueKey(databasePath: string): string {
+  let canonical: string;
+  try {
+    canonical = realpathSync.native(databasePath);
+  } catch {
+    try {
+      canonical = resolve(realpathSync.native(dirname(databasePath)), basename(databasePath));
+    } catch {
+      canonical = resolve(databasePath);
+    }
   }
-  return queue;
+  return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+}
+
+function acquireQueue(queueKey: string): OperationQueue {
+  let entry = sharedQueues.get(queueKey);
+  if (entry === undefined) {
+    entry = { queue: new OperationQueue(), refs: 0 };
+    sharedQueues.set(queueKey, entry);
+  }
+  entry.refs += 1;
+  return entry.queue;
+}
+
+/** Drops a shared queue entry once the last runtime for that database path has closed. */
+function releaseQueue(queueKey: string): void {
+  const entry = sharedQueues.get(queueKey);
+  if (entry === undefined) return;
+  entry.refs -= 1;
+  if (entry.refs <= 0) sharedQueues.delete(queueKey);
 }
 
 function isNotFound(error: unknown): boolean {
@@ -81,6 +116,7 @@ export class SqliteRuntime {
   private readonly txStorage = new AsyncLocalStorage<TxContext>();
   private readonly operationStorage = new AsyncLocalStorage<OperationContext>();
   private readonly queue: OperationQueue;
+  private readonly queueKey: string;
   private readonly pendingCleanup: PendingCleanup[] = [];
   private readonly activeWaiters: Array<() => void> = [];
   private activeOperations = 0;
@@ -95,7 +131,8 @@ export class SqliteRuntime {
     readonly ids: IdGenerator = randomIds,
     readonly synchronous: 'full' | 'normal' = 'full',
   ) {
-    this.queue = queueFor(paths.databasePath);
+    this.queueKey = canonicalQueueKey(paths.databasePath);
+    this.queue = acquireQueue(this.queueKey);
   }
 
   get cleanupWarnings(): readonly PendingCleanup[] {
@@ -198,7 +235,7 @@ export class SqliteRuntime {
   private async nestedTransaction<T>(operation: string, context: TxContext, work: () => Promise<T>): Promise<T> {
     const savepoint = `tessera_sp_${context.savepointCounter++}`;
     const createdMark = context.createdFiles.length;
-    const deleteMark = context.deferredDeletes.length;
+    const deleteSnapshot = [...context.deferredDeletes];
     try {
       this.db.exec(`SAVEPOINT ${savepoint}`);
     } catch (error) {
@@ -212,7 +249,10 @@ export class SqliteRuntime {
       this.safeExec(`ROLLBACK TO ${savepoint}`);
       this.safeExec(`RELEASE ${savepoint}`);
       this.discardCreatedFiles(context.createdFiles.splice(createdMark));
-      context.deferredDeletes.length = deleteMark;
+      // Restore the full pending-delete snapshot: an inner put may have cancelled an outer
+      // deferred delete, which must come back if the inner work rolls back.
+      context.deferredDeletes.length = 0;
+      context.deferredDeletes.push(...deleteSnapshot);
       throw mapSqliteError(operation, error);
     }
   }
@@ -241,6 +281,18 @@ export class SqliteRuntime {
   /** Defers a content-file unlink until the current transaction commits. */
   deferFileDelete(path: string): void {
     this.txStorage.getStore()?.deferredDeletes.push(path);
+  }
+
+  /**
+   * Cancels a pending deferred unlink for `path` (last writer wins): a re-put of the same
+   * content in the same transaction must not have its fresh file removed at commit.
+   */
+  cancelDeferredDelete(path: string): void {
+    const context = this.txStorage.getStore();
+    if (context === undefined) return;
+    for (let index = context.deferredDeletes.length - 1; index >= 0; index -= 1) {
+      if (context.deferredDeletes[index] === path) context.deferredDeletes.splice(index, 1);
+    }
   }
 
   /** Removes files created during a rolled-back transaction (or failed direct put). */
@@ -289,22 +341,34 @@ export class SqliteRuntime {
   /** Marks the store closed after draining in-flight operations; rejects new operations immediately. */
   close(): Promise<void> {
     if (this.closePromise !== undefined) return this.closePromise;
+    if (this.txStorage.getStore() !== undefined) {
+      // Awaiting close inside a transaction callback would deadlock: the close task waits for
+      // the transaction that is waiting for close. Reject instead; the transaction can finish.
+      return Promise.reject(
+        new TesseraError('INVALID_ARGUMENT', 'close() cannot be called from inside a store transaction; finish the transaction first'),
+      );
+    }
     this.closing = true;
     this.closePromise = (async () => {
-      while (this.activeOperations > 0) {
-        await new Promise<void>((resolve) => {
-          this.activeWaiters.push(resolve);
-        });
-      }
-      await this.queue.runExclusive(() => {
-        if (this.closed) return;
-        try {
-          this.db.close();
-        } catch (error) {
-          throw mapSqliteError('close SQLite database', error);
+      try {
+        while (this.activeOperations > 0) {
+          await new Promise<void>((resolve) => {
+            this.activeWaiters.push(resolve);
+          });
         }
-        this.closed = true;
-      });
+        await this.queue.runExclusive(() => {
+          if (this.closed) return;
+          try {
+            this.db.close();
+          } catch (error) {
+            throw mapSqliteError('close SQLite database', error);
+          }
+          this.closed = true;
+        });
+      } finally {
+        // Release the shared queue entry even if closing the connection failed.
+        releaseQueue(this.queueKey);
+      }
     })();
     return this.closePromise;
   }

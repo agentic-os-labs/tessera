@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
+import { TesseraError } from '@agenticos/tessera-core';
 import {
   OTHER_SESSION,
   OTHER_WORKSPACE,
@@ -44,7 +45,7 @@ describe('repair() and search-index rebuild', () => {
     const baselineLedger = await handle.ports.ledger.list(WORKSPACE);
     const baselineHits = await handle.tessera.search({ workspaceId: WORKSPACE, query: 'needle', limit: 10 });
     expect(baselineHits.hits).toHaveLength(2);
-    expect(handle.diagnostics()).toMatchObject({ ok: true, artifacts: 3, chunks: 5, contents: 3, contentFiles: 3 });
+    expect(await handle.diagnostics()).toMatchObject({ ok: true, artifacts: 3, chunks: 5, contents: 3, contentFiles: 3 });
 
     // Simulate a completely lost derived index (chunks + FTS tables dropped) while authoritative data survives.
     execOnDatabase(paths.databasePath, 'DROP TABLE chunks_fts; DROP TABLE chunks;');
@@ -72,7 +73,7 @@ describe('repair() and search-index rebuild', () => {
     expect(rebuiltHits.hits.map((hit) => hit.chunkId).sort()).toEqual(baselineHits.hits.map((hit) => hit.chunkId).sort());
     expect(rebuiltHits.hits.map((hit) => hit.snippet).sort()).toEqual(baselineHits.hits.map((hit) => hit.snippet).sort());
     expect((await handle.tessera.search({ workspaceId: OTHER_WORKSPACE, query: 'needle' })).hits).toHaveLength(1);
-    expect(handle.diagnostics()).toMatchObject({ ok: true, artifacts: 3, chunks: 5, contents: 3, contentFiles: 3 });
+    expect(await handle.diagnostics()).toMatchObject({ ok: true, artifacts: 3, chunks: 5, contents: 3, contentFiles: 3 });
     expect((await handle.tessera.get({ workspaceId: WORKSPACE, artifactId: alpha.artifact.id })).blocks[0]).toMatchObject({
       kind: 'text',
     });
@@ -106,12 +107,55 @@ describe('repair() and search-index rebuild', () => {
     const inconsistent = await handle.tessera.search({ workspaceId: WORKSPACE, query: 'logical' });
     expect(inconsistent.hits).toHaveLength(2);
     expect(inconsistent.hits.every((hit) => !hit.snippet.includes('logical'))).toBe(true);
-    expect(handle.diagnostics().ok).toBe(true); // chunks are derived and not integrity-checked by diagnostics; repair fixes them.
+    expect((await handle.diagnostics()).ok).toBe(true); // chunks are derived and not integrity-checked by diagnostics; repair fixes them.
     const repaired = await handle.repair();
     expect(repaired).toMatchObject({ ok: true, chunksRebuilt: 2 });
     const consistent = await handle.tessera.search({ workspaceId: WORKSPACE, query: 'logical' });
     expect(consistent.hits).toHaveLength(2);
     expect(consistent.hits.every((hit) => hit.snippet.includes('logical'))).toBe(true);
+  });
+
+  it('rebuilds when only chunks is lost, only chunks_fts is lost, or chunk rows are deleted leaving orphan FTS rows', async () => {
+    const scenarios: Array<[string, string]> = [
+      ['chunks table dropped while FTS rows remain', 'DROP TABLE chunks;'],
+      ['FTS table dropped while chunk rows remain', 'DROP TABLE chunks_fts;'],
+      ['chunk rows deleted while FTS rows remain', 'DELETE FROM chunks;'],
+      ['both derived tables dropped', 'DROP TABLE chunks_fts; DROP TABLE chunks;'],
+    ];
+    for (const [label, breakSql] of scenarios) {
+      const handle = fixture.open();
+      const { paths } = handle;
+      const alpha = await capture(handle, `repair scenario ${label} alpha`);
+      const beta = await capture(handle, `repair scenario ${label} beta`);
+      expect((await handle.diagnostics()).ok, label).toBe(true);
+      execOnDatabase(paths.databasePath, breakSql);
+
+      // Before repair, search either fails loudly (derived table missing) or returns nothing (orphan rows).
+      let searchableBeforeRepair = true;
+      try {
+        const before = await handle.tessera.search({ workspaceId: WORKSPACE, query: 'scenario', limit: 10 });
+        searchableBeforeRepair = before.hits.length === 2;
+      } catch (error) {
+        expect(error, label).toBeInstanceOf(TesseraError);
+        expect(error, label).toMatchObject({ code: 'UNAVAILABLE' });
+        searchableBeforeRepair = false;
+      }
+      expect(searchableBeforeRepair, label).toBe(false);
+
+      const report = await handle.repair();
+      expect(report, label).toMatchObject({
+        ok: true,
+        searchIndexRebuilt: true,
+        chunksRebuilt: 2,
+        contentsMissing: [],
+        contentsCorrupt: [],
+      });
+      const restored = await handle.tessera.search({ workspaceId: WORKSPACE, query: 'scenario', limit: 10 });
+      expect(restored.hits.map((hit) => hit.artifactId).sort(), label).toEqual([alpha.artifact.id, beta.artifact.id].sort());
+      expect((await handle.tessera.get({ workspaceId: WORKSPACE, artifactId: alpha.artifact.id })).blocks[0], label).toMatchObject({ kind: 'text' });
+      expect(await handle.diagnostics(), label).toMatchObject({ ok: true, artifacts: 2, chunks: 2, contents: 2, contentFiles: 2 });
+      await handle.close();
+    }
   });
 
   it('supports workspace-scoped repair and a read-only verification pass without rebuild', async () => {
@@ -170,7 +214,7 @@ describe('repair() and search-index rebuild', () => {
       pendingCleanupRemoved: 0,
       warnings: [],
     });
-    expect(handle.diagnostics().ok).toBe(true);
+    expect((await handle.diagnostics()).ok).toBe(true);
     // The store still works after maintenance on empty tables.
     const ingested = await capture(handle, 'first artifact after empty repair');
     expect(ingested.created).toBe(true);

@@ -8,6 +8,7 @@
  * memory, BM25 in SQLite). FTS operators are treated as literal words, never as syntax.
  */
 const SEARCH_TOKEN = /[\p{L}\p{N}_]+/gu;
+const SEARCH_TOKEN_CHAR = /[\p{L}\p{N}_]/u;
 
 /** All tokens of a text, lowercased, in order and with repetitions (for occurrence scoring). */
 export function tokenizeText(text: string): string[] {
@@ -36,16 +37,34 @@ export function buildSnippet(text: string, terms: readonly string[], maxChars: n
   const safeMax = Math.max(1, Math.floor(Number.isFinite(maxChars) ? maxChars : 400));
   const points = Array.from(text);
   if (points.length <= safeMax) return text;
-  const lower = text.toLowerCase();
+  // Anchor on the first token that starts with any query term, scanning tokens in source code
+  // point coordinates. This mirrors the token-prefix matching contract (a query term inside a
+  // longer token such as 'tar' in 'start' is not a match) and avoids raw lowercased-string index
+  // drift when lowercasing changes length (for example 'İ' -> 'i' + combining dot).
   let anchor = -1;
-  for (const term of terms) {
-    if (term.length === 0) continue;
-    const index = lower.indexOf(term);
-    if (index === -1) continue;
-    // Convert the UTF-16 index from the lowercased text to a code point index in the source.
-    const codePointIndex = Array.from(text.slice(0, index)).length;
-    if (anchor === -1 || codePointIndex < anchor) anchor = codePointIndex;
+  let tokenStart = -1;
+  let token = '';
+  const finishToken = (): boolean => {
+    if (tokenStart === -1) return false;
+    const lowerToken = token.toLowerCase();
+    if (terms.some((term) => term.length > 0 && lowerToken.startsWith(term))) {
+      anchor = tokenStart;
+      return true;
+    }
+    tokenStart = -1;
+    token = '';
+    return false;
+  };
+  for (let index = 0; index < points.length; index += 1) {
+    const char = points[index]!;
+    if (SEARCH_TOKEN_CHAR.test(char)) {
+      if (tokenStart === -1) tokenStart = index;
+      token += char;
+    } else if (finishToken()) {
+      break;
+    }
   }
+  if (anchor === -1) finishToken();
   const start = Math.max(0, (anchor === -1 ? 0 : anchor) - Math.floor(safeMax / 3));
   const end = Math.min(points.length, start + safeMax);
   return `${start > 0 ? '…' : ''}${points.slice(start, end).join('')}${end < points.length ? '…' : ''}`;

@@ -32,6 +32,7 @@ const ARTIFACT_COLUMNS =
   'workspace_id, id, content_hash, byte_size, estimated_tokens, block_kinds, has_structured_data, has_binary, origin, searchable, created_at';
 
 const BLOCK_KINDS: readonly ContentBlockKind[] = ['text', 'data', 'binary'];
+const SOURCE_KINDS: readonly Origin['source']['kind'][] = ['tool', 'file', 'web', 'analysis', 'checkpoint', 'import', 'other'];
 
 export function rowToArtifact(row: ArtifactRow): Artifact {
   const label = `artifact ${String(row.workspace_id)}/${String(row.id)}`;
@@ -49,7 +50,8 @@ export function rowToArtifact(row: ArtifactRow): Artifact {
     origin.source === null ||
     typeof origin.source !== 'object' ||
     typeof origin.source.kind !== 'string' ||
-    typeof origin.source.name !== 'string'
+    typeof origin.source.name !== 'string' ||
+    !(SOURCE_KINDS as readonly string[]).includes(origin.source.kind)
   ) {
     throw new TesseraError('UNAVAILABLE', `${label}: stored origin is corrupt`);
   }
@@ -97,6 +99,9 @@ function validateArtifactForSave(artifact: Artifact): Artifact {
     throw new TesseraError('INVALID_ARGUMENT', 'artifact.origin.source is required');
   }
   const sourceKind = requireNonEmptyString(origin.source.kind, 'artifact.origin.source.kind');
+  if (!(SOURCE_KINDS as readonly string[]).includes(sourceKind)) {
+    throw new TesseraError('INVALID_ARGUMENT', `artifact.origin.source.kind must be one of ${SOURCE_KINDS.join(', ')}`);
+  }
   const sourceName = requireNonEmptyString(origin.source.name, 'artifact.origin.source.name');
   const callId = requireOptionalNonEmptyString(origin.source.callId, 'artifact.origin.source.callId');
   const uri = requireOptionalNonEmptyString(origin.source.uri, 'artifact.origin.source.uri');

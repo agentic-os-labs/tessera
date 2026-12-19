@@ -120,7 +120,8 @@ function buildStore(options: ValidatedOptions): { store: SqliteStore; runtime: S
     paths,
     describe,
     repair: (repairOptions?: RepairOptions): Promise<RepairReport> => repairStore(runtime, repairOptions),
-    diagnostics: (): StoreDiagnostics => collectDiagnostics(runtime, options.synchronous, describe()),
+    diagnostics: (): Promise<StoreDiagnostics> =>
+      runtime.read('diagnostics', () => collectDiagnostics(runtime, options.synchronous, describe())),
     close: (): Promise<void> => runtime.close(),
   };
   return { store, runtime };

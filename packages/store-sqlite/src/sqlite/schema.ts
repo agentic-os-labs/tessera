@@ -254,10 +254,49 @@ export function readSchemaVersions(db: DatabaseSync): { userVersion: number; rec
   return { userVersion: Number(userRow?.user_version ?? 0), recordedVersion: Number(recorded?.version ?? 0) };
 }
 
-export function runMigrations(db: DatabaseSync): MigrationResult {
+function isBusyError(error: unknown): boolean {
+  const errcode = sqliteErrorInfo(error).errcode;
+  if (errcode === undefined) return false;
+  const base = errcode & 0xff;
+  return base === SQLITE_BUSY || base === SQLITE_LOCKED;
+}
+
+function sleepSync(ms: number): void {
+  if (ms <= 0) return;
+  // Synchronous sleep without a dependency: blocks this thread only, never spins.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Retries one synchronous SQLite step while it fails with SQLITE_BUSY/LOCKED, up to `timeoutMs`.
+ * SQLite's busy handler covers most statement waits, but the WAL-mode transition and the first
+ * migration on a freshly created database can still surface SQLITE_BUSY when several processes
+ * open the same file at once; those steps retry here until the lock clears.
+ */
+export function withBusyRetry<T>(timeoutMs: number, operation: () => T): T {
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  for (;;) {
+    try {
+      return operation();
+    } catch (error) {
+      if (!isBusyError(error) || Date.now() >= deadline) throw error;
+      sleepSync(Math.min(25, Math.max(1, deadline - Date.now())));
+    }
+  }
+}
+
+function runMigrationsOnce(db: DatabaseSync): MigrationResult {
+  let inTransaction = false;
   try {
+    db.exec('BEGIN IMMEDIATE');
+    inTransaction = true;
+    // Re-read everything under the write lock: another process may have applied migrations while
+    // we were opening, so only the state observed inside this transaction decides what runs next.
     db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
-    const rows = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version ASC').all() as Array<{ version: number; name: string }>;
+    const rows = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version ASC').all() as unknown as Array<{
+      version: number;
+      name: string;
+    }>;
     const known = new Map(MIGRATIONS.map((migration) => [migration.version, migration]));
     const userRow = db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined;
     const fromVersion = Number(userRow?.user_version ?? 0);
@@ -272,40 +311,51 @@ export function runMigrations(db: DatabaseSync): MigrationResult {
       }
       current = Math.max(current, version);
     }
-    if (fromVersion > SQLITE_SCHEMA_VERSION || current > SQLITE_SCHEMA_VERSION) {
+    if (current > SQLITE_SCHEMA_VERSION) {
       throw new TesseraError(
         'UNAVAILABLE',
-        `database schema version ${Math.max(fromVersion, current)} is newer than supported version ${SQLITE_SCHEMA_VERSION}; upgrade @agenticos/tessera-store-sqlite or restore a compatible backup`,
+        `database schema version ${current} is newer than supported version ${SQLITE_SCHEMA_VERSION}; upgrade @agenticos/tessera-store-sqlite or restore a compatible backup`,
       );
     }
     const pending = MIGRATIONS.filter((migration) => migration.version > current);
     const applied: number[] = [];
     for (const migration of pending) {
-      const appliedAt = new Date().toISOString();
-      try {
-        db.exec('BEGIN IMMEDIATE');
-      } catch (error) {
-        throw mapSqliteError(`migration ${migration.version} (${migration.name}) begin`, error);
-      }
-      try {
-        migration.up(db);
-        db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(migration.version, migration.name, appliedAt);
-        db.exec(`PRAGMA user_version = ${migration.version}`);
-        db.exec('COMMIT');
-        applied.push(migration.version);
-      } catch (error) {
-        try {
-          db.exec('ROLLBACK');
-        } catch {
-          // The original migration error is the actionable one; SQLite rolls back on close anyway.
-        }
-        throw mapSqliteError(`migration ${migration.version} (${migration.name})`, error);
-      }
+      migration.up(db);
+      db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+        migration.version,
+        migration.name,
+        new Date().toISOString(),
+      );
+      db.exec(`PRAGMA user_version = ${migration.version}`);
+      applied.push(migration.version);
     }
-    // Keep the header stamp consistent with the migration table (repairs a crash between the two writes).
+    // Keep the header stamp consistent with the migration table (also repairs a crash between writes).
     const finalVersion = Math.max(current, ...applied);
     if (fromVersion !== finalVersion) db.exec(`PRAGMA user_version = ${finalVersion}`);
+    db.exec('COMMIT');
+    inTransaction = false;
     return { fromVersion, toVersion: finalVersion, applied };
+  } catch (error) {
+    if (inTransaction) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // The original migration error is the actionable one; SQLite rolls back on close anyway.
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Forward-only migration runner. The whole pending set runs in one `BEGIN IMMEDIATE`
+ * transaction after re-reading the schema state inside the lock, so concurrent first opens
+ * serialise: the first process applies the migrations, the others observe the committed
+ * version and skip them. A busy lock is retried up to `retryTimeoutMs`.
+ */
+export function runMigrations(db: DatabaseSync, retryTimeoutMs = 5_000): MigrationResult {
+  try {
+    return withBusyRetry(retryTimeoutMs, () => runMigrationsOnce(db));
   } catch (error) {
     throw mapSqliteError('run migrations', error);
   }
@@ -333,11 +383,17 @@ export function openConfiguredDatabase(options: OpenDatabaseOptions): OpenDataba
     db = new DatabaseSync(options.databasePath, { timeout: options.busyTimeoutMs });
     db.exec(`PRAGMA busy_timeout = ${Math.floor(options.busyTimeoutMs)}`);
     db.exec('PRAGMA foreign_keys = ON');
-    const journal = db.prepare('PRAGMA journal_mode = WAL').get() as { journal_mode?: string } | undefined;
-    const journalMode = String(journal?.journal_mode ?? '').toLowerCase();
-    if (journalMode !== 'wal') {
-      throw new TesseraError('UNAVAILABLE', `could not enable SQLite WAL mode on ${options.databasePath} (journal_mode=${journalMode || 'unknown'})`);
-    }
+    // Switching a freshly created database to WAL takes a write lock; concurrent first opens
+    // can observe SQLITE_BUSY here, so retry until the winner's WAL mode is visible.
+    const database = db;
+    withBusyRetry(options.busyTimeoutMs, () => {
+      const journal = database.prepare('PRAGMA journal_mode = WAL').get() as { journal_mode?: string } | undefined;
+      const journalMode = String(journal?.journal_mode ?? '').toLowerCase();
+      if (journalMode !== 'wal') {
+        throw new TesseraError('UNAVAILABLE', `could not enable SQLite WAL mode on ${options.databasePath} (journal_mode=${journalMode || 'unknown'})`);
+      }
+      return journalMode;
+    });
     db.exec(`PRAGMA synchronous = ${options.synchronous === 'full' ? 'FULL' : 'NORMAL'}`);
   } catch (error) {
     try {
@@ -349,7 +405,7 @@ export function openConfiguredDatabase(options: OpenDatabaseOptions): OpenDataba
   }
   try {
     assertFts5Available(db);
-    const migration = runMigrations(db);
+    const migration = runMigrations(db, options.busyTimeoutMs);
     return { db, migration };
   } catch (error) {
     try {

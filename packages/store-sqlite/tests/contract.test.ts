@@ -270,4 +270,150 @@ describe('fake and SQLite store are interchangeable at the core contract', () =>
       removeDir(dir);
     }
   });
+
+  it('orders results identically on an agreeing equal-length corpus (term frequency)', async () => {
+    const dir = makeTempDir('tessera-order-');
+    const memory = createInMemoryTessera({ clock: sequenceClock(), ids: sequenceIds() });
+    let sqlite: SqliteTesseraHandle | undefined;
+    try {
+      sqlite = createSqliteTessera({ dataDir: dir, clock: sequenceClock(), ids: sequenceIds() });
+      const entries: Array<{ label: string; id: string }> = [];
+      const corpus: Array<[string, string]> = [
+        ['tf1', 'alpha xxxx xxxx xxxx'],
+        ['tf2', 'alpha alpha xxxx xxxx'],
+        ['tf3', 'alpha alpha alpha xxxx'],
+      ];
+      for (const [label, text] of corpus) {
+        const input = {
+          workspaceId: WS,
+          sessionId: SESSION,
+          principalId: PRINCIPAL,
+          source: { kind: 'tool' as const, name: label },
+          content: [{ kind: 'text' as const, text }],
+        };
+        const fromMemory = await memory.tessera.ingest(input);
+        const fromSqlite = await sqlite.tessera.ingest(input);
+        expect(fromSqlite.artifact.id).toBe(fromMemory.artifact.id);
+        entries.push({ label, id: fromMemory.artifact.id });
+      }
+      // Equal token count (4), higher term frequency wins in both occurrence-count and BM25 ranking.
+      const expectedOrder = [entries[2]!.id, entries[1]!.id, entries[0]!.id];
+      for (const limit of [1, 2, 3, 10]) {
+        const fromMemory = await memory.tessera.search({ workspaceId: WS, query: 'alpha', limit });
+        const fromSqlite = await sqlite.tessera.search({ workspaceId: WS, query: 'alpha', limit });
+        expect(fromMemory.hits.map((hit) => hit.artifactId), `memory limit ${limit}`).toEqual(expectedOrder.slice(0, limit));
+        expect(fromSqlite.hits.map((hit) => hit.artifactId), `sqlite limit ${limit}`).toEqual(expectedOrder.slice(0, limit));
+        expect(fromSqlite.truncated).toBe(fromMemory.truncated);
+      }
+    } finally {
+      await memory.close();
+      if (sqlite !== undefined) await sqlite.close();
+      removeDir(dir);
+    }
+  });
+
+  it('documents backend-local ranking and top-N when match lengths differ, while the full matching set agrees', async () => {
+    const dir = makeTempDir('tessera-rank-');
+    const memory = createInMemoryTessera({ clock: sequenceClock(), ids: sequenceIds() });
+    let sqlite: SqliteTesseraHandle | undefined;
+    try {
+      sqlite = createSqliteTessera({ dataDir: dir, clock: sequenceClock(), ids: sequenceIds() });
+      const texts: Array<[string, string]> = [
+        ['short', 'alpha beta'],
+        ['long', `alpha alpha ${'filler '.repeat(150)}beta`],
+      ];
+      const ids = new Map<string, string>();
+      for (const [label, text] of texts) {
+        const input = {
+          workspaceId: WS,
+          sessionId: SESSION,
+          principalId: PRINCIPAL,
+          source: { kind: 'tool' as const, name: label },
+          content: [{ kind: 'text' as const, text }],
+        };
+        const fromMemory = await memory.tessera.ingest(input);
+        const fromSqlite = await sqlite.tessera.ingest(input);
+        expect(fromSqlite.artifact.id).toBe(fromMemory.artifact.id);
+        ids.set(label, fromMemory.artifact.id);
+      }
+
+      // Full matching set, snippets and fields agree (the parity test above compares them sorted by chunkId).
+      const allMemory = await memory.tessera.search({ workspaceId: WS, query: 'alpha beta', limit: 10 });
+      const allSqlite = await sqlite.tessera.search({ workspaceId: WS, query: 'alpha beta', limit: 10 });
+      expect(allMemory.hits).toHaveLength(2);
+      expect(allSqlite.hits).toHaveLength(2);
+      expect(normalized(allSqlite.hits)).toEqual(normalized(allMemory.hits));
+      expect(allSqlite.truncated).toBe(false);
+
+      // Ranking is backend-local: the fake scores by raw occurrences (long: 3 > short: 2) while BM25
+      // penalises the long document's length and prefers the short chunk. Both orders are deterministic.
+      expect(allMemory.hits.map((hit) => hit.artifactId)).toEqual([ids.get('long')!, ids.get('short')!]);
+      expect(allSqlite.hits.map((hit) => hit.artifactId)).toEqual([ids.get('short')!, ids.get('long')!]);
+
+      // A limit smaller than the match set therefore returns different top-N on the two backends.
+      const topMemory = await memory.tessera.search({ workspaceId: WS, query: 'alpha beta', limit: 1 });
+      const topSqlite = await sqlite.tessera.search({ workspaceId: WS, query: 'alpha beta', limit: 1 });
+      expect(topMemory.hits.map((hit) => hit.artifactId)).toEqual([ids.get('long')!]);
+      expect(topSqlite.hits.map((hit) => hit.artifactId)).toEqual([ids.get('short')!]);
+      expect(topMemory.truncated).toBe(true);
+      expect(topSqlite.truncated).toBe(true);
+    } finally {
+      await memory.close();
+      if (sqlite !== undefined) await sqlite.close();
+      removeDir(dir);
+    }
+  });
+
+  it('documents Unicode case-folding edge cases: JS lowercasing and FTS5 unicode61 differ for İ, agree on Greek/ß/café', async () => {
+    const dir = makeTempDir('tessera-unicode-');
+    const memory = createInMemoryTessera({ clock: sequenceClock(), ids: sequenceIds() });
+    let sqlite: SqliteTesseraHandle | undefined;
+    try {
+      sqlite = createSqliteTessera({ dataDir: dir, clock: sequenceClock(), ids: sequenceIds() });
+      const words = ['İstanbul city', 'istanbul lower', 'ΟΣ', 'ος', 'ΣΟΦΙΑ', 'σοφια', 'Straße', 'STRASSE', 'café', 'CAFÉ'];
+      const ids = new Map<string, string>();
+      for (const text of words) {
+        const input = {
+          workspaceId: WS,
+          sessionId: SESSION,
+          principalId: PRINCIPAL,
+          source: { kind: 'tool' as const, name: 'unicode' },
+          content: [{ kind: 'text' as const, text }],
+        };
+        const fromMemory = await memory.tessera.ingest(input);
+        const fromSqlite = await sqlite.tessera.ingest(input);
+        expect(fromSqlite.artifact.id).toBe(fromMemory.artifact.id);
+        ids.set(text, fromMemory.artifact.id);
+      }
+      const labels = async (tessera: typeof memory.tessera | typeof sqlite.tessera, query: string): Promise<string[]> => {
+        const found = await tessera.search({ workspaceId: WS, query, limit: 50 });
+        return found.hits.map((hit) => [...ids.entries()].find(([, id]) => id === hit.artifactId)![0]).sort();
+      };
+      const both = async (query: string) => ({
+        memory: await labels(memory.tessera, query),
+        sqlite: await labels(sqlite!.tessera, query),
+      });
+
+      // Agreeing folding cases: ASCII case, Greek final sigma, ß (no ß→ss folding), café (diacritics kept).
+      expect(await both('istanbul')).toEqual({ memory: ['istanbul lower'], sqlite: ['istanbul lower'] });
+      expect(await both('ΟΣ')).toEqual({ memory: ['ΟΣ', 'ος'], sqlite: ['ΟΣ', 'ος'] });
+      expect(await both('ΣΟΦΙΑ')).toEqual({ memory: ['ΣΟΦΙΑ', 'σοφια'], sqlite: ['ΣΟΦΙΑ', 'σοφια'] });
+      expect(await both('straße')).toEqual({ memory: ['Straße'], sqlite: ['Straße'] });
+      expect(await both('strasse')).toEqual({ memory: ['STRASSE'], sqlite: ['STRASSE'] });
+      expect(await both('café')).toEqual({ memory: ['CAFÉ', 'café'], sqlite: ['CAFÉ', 'café'] });
+      expect(await both('CAFÉ')).toEqual({ memory: ['CAFÉ', 'café'], sqlite: ['CAFÉ', 'café'] });
+
+      // Known divergence (documented limit): the query tokenizer lowercases 'İ' into ['i', 'stanbul'] in JS,
+      // so the fake matches both 'İstanbul city' and 'istanbul lower' by prefix; FTS5's unicode61 folding of
+      // 'İstanbul' does not expose those token prefixes, so the SQLite store returns only 'istanbul lower'.
+      // Adapters must treat matching sets for such edge-case queries as backend-local; normal ASCII/Unicode
+      // text is covered by the parity test above.
+      expect(await both('İstanbul')).toEqual({ memory: ['istanbul lower', 'İstanbul city'], sqlite: ['istanbul lower'] });
+      expect(await both('İSTANBUL')).toEqual({ memory: ['istanbul lower', 'İstanbul city'], sqlite: ['istanbul lower'] });
+    } finally {
+      await memory.close();
+      if (sqlite !== undefined) await sqlite.close();
+      removeDir(dir);
+    }
+  });
 });

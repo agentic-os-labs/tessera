@@ -38,8 +38,13 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Validates a stored content payload read from disk; throws UNAVAILABLE when it is not trustworthy. */
-function parseStoredContent(raw: string, expectedKey: string, filePath: string): StoredContent {
+/**
+ * Validates a stored content payload read from disk; throws UNAVAILABLE when it is not
+ * trustworthy. The file must bind to the canonical key, its own internal hash and the
+ * authoritative hash supplied by the caller (`contents.content_hash` or the artifact's
+ * `contentHash`), so a file whose content was swapped *and* re-hashed is still rejected.
+ */
+function parseStoredContent(raw: string, expectedKey: string, filePath: string, expectedHash?: string): StoredContent {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -83,7 +88,45 @@ function parseStoredContent(raw: string, expectedKey: string, filePath: string):
       { details: { key: expectedKey, path: filePath, expected: contentHash, actual: actualHash } },
     );
   }
+  const canonicalKey = `${workspaceId}:${contentHash}`;
+  if (expectedKey !== canonicalKey) {
+    throw new TesseraError(
+      'UNAVAILABLE',
+      `content file for ${expectedKey} failed the integrity check (payload key does not match its workspace/content hash ${canonicalKey})`,
+      { details: { key: expectedKey, path: filePath, canonicalKey } },
+    );
+  }
+  if (expectedHash !== undefined && contentHash !== expectedHash) {
+    throw new TesseraError(
+      'UNAVAILABLE',
+      `content file for ${expectedKey} failed the integrity check (content hash ${contentHash} does not match the authoritative hash ${expectedHash})`,
+      { details: { key: expectedKey, path: filePath, expected: expectedHash, actual: contentHash } },
+    );
+  }
   return { key: expectedKey, workspaceId, contentHash, blocks, byteSize };
+}
+
+/** The only file name the store will ever read for `key`; a metadata row may not redirect it. */
+function resolveContentFilePath(runtime: SqliteRuntime, key: string, fileName?: string): string {
+  const derivedName = contentFileNameFor(key);
+  if (fileName !== undefined && fileName !== derivedName) {
+    throw new TesseraError(
+      'UNAVAILABLE',
+      `contents.file_name for ${key} ("${fileName}") does not match the derived content file name ("${derivedName}"); refusing to read the file (path traversal or corrupt metadata)`,
+      { details: { key, fileName, derivedName } },
+    );
+  }
+  return join(runtime.paths.contentDir, derivedName);
+}
+
+function assertContentRow(row: { key: string; workspace_id: string; content_hash: string }): void {
+  if (row.key !== `${row.workspace_id}:${row.content_hash}`) {
+    throw new TesseraError(
+      'UNAVAILABLE',
+      `contents row for ${row.key} is corrupt (key does not match workspace_id/content_hash); run repair() or restore the metadata`,
+      { details: { key: row.key, workspaceId: row.workspace_id, contentHash: row.content_hash } },
+    );
+  }
 }
 
 /**
@@ -91,9 +134,8 @@ function parseStoredContent(raw: string, expectedKey: string, filePath: string):
  * content rather than returning data that cannot be trusted; callers that want a
  * non-throwing classification (repair, diagnostics) use `inspectContentFile`.
  */
-export function loadStoredContentFile(runtime: SqliteRuntime, key: string, fileName?: string): StoredContent {
-  const name = fileName ?? contentFileNameFor(key);
-  const filePath = join(runtime.paths.contentDir, name);
+export function loadStoredContentFile(runtime: SqliteRuntime, key: string, fileName?: string, expectedHash?: string): StoredContent {
+  const filePath = resolveContentFilePath(runtime, key, fileName);
   let raw: string;
   try {
     raw = readFileSync(filePath, 'utf8');
@@ -107,12 +149,16 @@ export function loadStoredContentFile(runtime: SqliteRuntime, key: string, fileN
     }
     throw mapFsError(`read content file ${filePath}`, error);
   }
-  return parseStoredContent(raw, key, filePath);
+  return parseStoredContent(raw, key, filePath, expectedHash);
 }
 
-export function inspectContentFile(runtime: SqliteRuntime, key: string, fileName?: string): ContentInspection {
-  const name = fileName ?? contentFileNameFor(key);
-  const filePath = join(runtime.paths.contentDir, name);
+export function inspectContentFile(runtime: SqliteRuntime, key: string, fileName?: string, expectedHash?: string): ContentInspection {
+  let filePath: string;
+  try {
+    filePath = resolveContentFilePath(runtime, key, fileName);
+  } catch (error) {
+    return { status: 'corrupt', path: join(runtime.paths.contentDir, contentFileNameFor(key)), reason: errorMessage(error) };
+  }
   let raw: string;
   try {
     raw = readFileSync(filePath, 'utf8');
@@ -121,7 +167,7 @@ export function inspectContentFile(runtime: SqliteRuntime, key: string, fileName
     return { status: 'corrupt', path: filePath, reason: errorMessage(error) };
   }
   try {
-    return { status: 'ok', content: parseStoredContent(raw, key, filePath), path: filePath };
+    return { status: 'ok', content: parseStoredContent(raw, key, filePath, expectedHash), path: filePath };
   } catch (error) {
     return { status: 'corrupt', path: filePath, reason: errorMessage(error) };
   }
@@ -152,6 +198,13 @@ function validateStoredContentInput(content: StoredContent): StoredContent {
   const contentHash = requireNonEmptyString(content.contentHash, 'content.contentHash');
   const byteSize = requireInteger(content.byteSize, 'content.byteSize', 0);
   const blocks = assertContentBlocks(content.blocks, 'content.blocks');
+  const canonicalKey = `${workspaceId}:${contentHash}`;
+  if (key !== canonicalKey) {
+    throw new TesseraError(
+      'INVALID_ARGUMENT',
+      `content.key must be the canonical '<workspaceId>:<contentHash>' form (expected ${canonicalKey}, got ${key})`,
+    );
+  }
   return { key, workspaceId, contentHash, blocks, byteSize };
 }
 
@@ -175,7 +228,8 @@ export class SqliteContentStore implements ContentStore {
       if (existing !== undefined) {
         // Immutable: replaying a key never overwrites stored content; still fail loudly if the
         // existing file is missing or corrupt so a broken store is never masked as a dedupe hit.
-        loadStoredContentFile(this.runtime, normalized.key, existing.file_name);
+        assertContentRow(existing);
+        loadStoredContentFile(this.runtime, normalized.key, existing.file_name, existing.content_hash);
         return { created: false };
       }
       const actualHash = hashBlocks(normalized.blocks);
@@ -190,6 +244,8 @@ export class SqliteContentStore implements ContentStore {
         db.prepare(
           'INSERT INTO contents (key, workspace_id, content_hash, byte_size, file_name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         ).run(normalized.key, normalized.workspaceId, normalized.contentHash, normalized.byteSize, basename(filePath), new Date().toISOString());
+        // Last writer wins: this put supersedes any deferred unlink of the same path in this transaction.
+        this.runtime.cancelDeferredDelete(filePath);
       } catch (error) {
         // A transaction rollback cleans tracked files; clean here too for a direct (non-transactional) failure.
         if (!existed) this.runtime.discardCreatedFiles([filePath]);
@@ -206,7 +262,8 @@ export class SqliteContentStore implements ContentStore {
         .prepare('SELECT key, workspace_id, content_hash, byte_size, file_name FROM contents WHERE key = ?')
         .get(key) as ContentRow | undefined;
       if (row === undefined) return undefined;
-      return loadStoredContentFile(this.runtime, key, row.file_name);
+      assertContentRow(row);
+      return loadStoredContentFile(this.runtime, key, row.file_name, row.content_hash);
     });
   }
 
@@ -214,9 +271,10 @@ export class SqliteContentStore implements ContentStore {
     requireNonEmptyString(key, 'content key');
     return this.runtime.write('content.delete', () => {
       const db = this.runtime.db;
-      const row = db.prepare('SELECT key, file_name FROM contents WHERE key = ?').get(key) as { key: string; file_name: string } | undefined;
+      const row = db.prepare('SELECT key FROM contents WHERE key = ?').get(key) as { key: string } | undefined;
       if (row !== undefined) db.prepare('DELETE FROM contents WHERE key = ?').run(key);
-      const filePath = join(this.runtime.paths.contentDir, row?.file_name ?? contentFileNameFor(key));
+      // Never follow a metadata-supplied file name when deleting: only the derived path inside content/.
+      const filePath = join(this.runtime.paths.contentDir, contentFileNameFor(key));
       if (this.runtime.currentTx() !== undefined) {
         // Deleting the file before commit would break purge rollback; unlink only after a successful commit.
         this.runtime.deferFileDelete(filePath);

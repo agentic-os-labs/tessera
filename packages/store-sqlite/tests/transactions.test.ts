@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   TesseraError,
   chunkText,
@@ -15,6 +17,7 @@ import {
   SESSION,
   StoreFixture,
   WORKSPACE,
+  contentDirEntries,
   dropTrigger,
   findContentFileByText,
   installAbortTrigger,
@@ -606,4 +609,149 @@ describe('transaction seam, rollback and concurrency (SQLite store)', () => {
     expect((await reopened.tessera.search({ workspaceId: WORKSPACE, query: 'drained' })).hits).toHaveLength(1);
     expect((await reopened.ports.changes.list(WORKSPACE)).map((record) => record.sequence)).toEqual([1, 2]);
   });
+
+  it('keeps the latest write when a transaction deletes and re-puts the same content (deferred deletes are last-writer-wins)', async () => {
+    const handle = fixture.open();
+    const { ports, paths } = handle;
+    const stored = await makeStoredContent(WORKSPACE, [{ kind: 'text', text: 'delete and re-put content' }]);
+    await ports.contentStore.put(stored);
+
+    // delete -> re-put inside one transaction: the pending unlink from delete must be cancelled.
+    await ports.transaction(async () => {
+      await ports.contentStore.delete(stored.key);
+      expect(await ports.contentStore.get(stored.key)).toBeUndefined();
+      expect(await ports.contentStore.put(stored)).toEqual({ created: true });
+      expect(await ports.contentStore.get(stored.key)).toEqual(stored);
+    });
+    expect(await ports.contentStore.get(stored.key)).toEqual(stored);
+    expect(contentDirEntries(paths.dataDir)).toHaveLength(1);
+    expect(await handle.diagnostics()).toMatchObject({ ok: true, contents: 1, contentFiles: 1, missingContentFiles: 0 });
+
+    // Re-put -> delete inside one transaction: the last write wins, so the row and file are gone after commit.
+    await ports.transaction(async () => {
+      await ports.contentStore.put(stored);
+      await ports.contentStore.delete(stored.key);
+    });
+    expect(await ports.contentStore.get(stored.key)).toBeUndefined();
+    expect(contentDirEntries(paths.dataDir)).toEqual([]);
+    expect(await handle.diagnostics()).toMatchObject({ ok: true, contents: 0, contentFiles: 0 });
+
+    // A fresh put -> delete -> re-put cycle in one transaction also keeps the re-put file.
+    await ports.transaction(async () => {
+      await ports.contentStore.put(stored);
+      await ports.contentStore.delete(stored.key);
+      expect(await ports.contentStore.put(stored)).toEqual({ created: true });
+    });
+    expect(await ports.contentStore.get(stored.key)).toEqual(stored);
+    expect(contentDirEntries(paths.dataDir)).toHaveLength(1);
+  });
+
+  it('serializes diagnostics() with writes so it never reports uncommitted intermediate state', async () => {
+    const handle = fixture.open();
+    const { ports } = handle;
+    const blocks: ContentBlock[] = [{ kind: 'text', text: 'diagnostics await marker content' }];
+    const stored = await makeStoredContent(WORKSPACE, blocks);
+    const artifact = makeArtifact({ id: 'art_diag_wait', contentHash: stored.contentHash, byteSize: stored.byteSize });
+    const chunk = makeChunk('art_diag_wait:0', 'art_diag_wait', 'diagnostics await marker content');
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+
+    const tx = ports.transaction(async () => {
+      // Intermediate state: artifact row saved but content + chunks not written yet. A diagnostics()
+      // that bypassed the queue would observe a transient "missing content" false alarm here.
+      await ports.artifacts.save(artifact);
+      started();
+      await gate;
+      await ports.contentStore.put(stored);
+      await ports.search.indexChunks([chunk]);
+    });
+    await startedPromise;
+    const diagnosticsPromise = handle.diagnostics();
+    release();
+    await tx;
+    const diag = await diagnosticsPromise;
+    expect(diag).toMatchObject({ ok: true, artifacts: 1, contents: 1, chunks: 1, contentFiles: 1, missingContentFiles: 0 });
+    // Once idle, diagnostics reports the same committed snapshot.
+    expect((await handle.diagnostics()).ok).toBe(true);
+  });
+
+  it('rejects close() from inside a transaction instead of deadlocking; the transaction still commits', async () => {
+    const handle = fixture.open();
+    const { ports } = handle;
+    let outcome: { kind: 'rejected'; error: unknown } | { kind: 'closed' } | { kind: 'deadlock' } = { kind: 'deadlock' };
+    await ports.transaction(async () => {
+      const closeAttempt = handle.close();
+      outcome = await Promise.race([
+        closeAttempt.then(
+          () => ({ kind: 'closed' as const }),
+          (error: unknown) => ({ kind: 'rejected' as const, error }),
+        ),
+        new Promise<{ kind: 'deadlock' }>((resolve) => setTimeout(() => resolve({ kind: 'deadlock' }), 250)),
+      ]);
+      await ports.changes.append({ workspaceId: WORKSPACE, kind: 'close.guard', at: '2026-12-18T00:00:00.000Z' });
+    });
+    expect(outcome).toMatchObject({ kind: 'rejected' });
+    const closeError = (outcome as { kind: 'rejected'; error: unknown }).error;
+    expect(closeError).toBeInstanceOf(TesseraError);
+    expect(closeError).toMatchObject({ code: 'INVALID_ARGUMENT', message: /transaction|close/i });
+    expect((await handle.ports.changes.list(WORKSPACE)).map((record) => record.sequence)).toEqual([1]);
+    // close() works normally once the transaction has finished.
+    await handle.close();
+    await expect(handle.diagnostics()).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+  }, 10_000);
+
+  it('shares one writer queue for case-variant or symlinked aliases of the same database path', async () => {
+    // A case-variant directory name on Windows, or a symlink on POSIX, resolves to the same SQLite
+    // file but produces a different raw path string. The shared queue must be keyed canonically;
+    // otherwise the second handle's BEGIN IMMEDIATE busy-waits synchronously on the JS thread that
+    // has to finish the first handle's transaction (a deadlock until busy_timeout).
+    const root = fixture.dir();
+    const directory = join(root, 'StoreDir');
+    mkdirSync(directory);
+    let alias: string;
+    if (process.platform === 'win32') {
+      alias = join(root, 'storedir');
+    } else {
+      alias = join(root, 'store-alias');
+      symlinkSync(directory, alias, 'dir');
+    }
+    expect(alias).not.toBe(directory);
+    const first = fixture.open({ dataDir: directory, busyTimeoutMs: 300 });
+    const second = fixture.open({ dataDir: alias, busyTimeoutMs: 300 });
+
+    const storedA = await makeStoredContent(WORKSPACE, [{ kind: 'text', text: 'alias queue first content' }]);
+    const storedB = await makeStoredContent(WORKSPACE, [{ kind: 'text', text: 'alias queue second content' }]);
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const txA = first.ports.transaction(async () => {
+      started();
+      await gate;
+      await first.ports.contentStore.put(storedA);
+    });
+    await startedPromise;
+    const txB = second.ports.transaction(async () => {
+      await second.ports.contentStore.put(storedB);
+    });
+    const both = Promise.allSettled([txA, txB]);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    release();
+    const [resultA, resultB] = await both;
+    expect(resultA.status, resultA.status === 'rejected' ? String(resultA.reason) : '').toBe('fulfilled');
+    expect(resultB.status, resultB.status === 'rejected' ? String(resultB.reason) : '').toBe('fulfilled');
+    expect(await first.ports.contentStore.get(storedA.key)).toEqual(storedA);
+    expect(await second.ports.contentStore.get(storedB.key)).toEqual(storedB);
+    expect(await first.diagnostics()).toMatchObject({ ok: true, contents: 2, contentFiles: 2 });
+  }, 10_000);
 });

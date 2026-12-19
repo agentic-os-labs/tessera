@@ -37,8 +37,25 @@ const LEDGER_COLUMNS =
   'id, workspace_id, session_id, principal_id, action, outcome, at, tool, artifact_id, original_bytes, displayed_bytes, avoided_tokens_estimate, retrieval_tokens_estimate, duration_ms, detail';
 
 const OUTCOMES: readonly LedgerOutcome[] = ['ok', 'fallback', 'error'];
+const LEDGER_ACTIONS: readonly LedgerAction[] = [
+  'captured',
+  'deduplicated',
+  'replaced',
+  'skipped',
+  'retrieved',
+  'search',
+  'checkpoint-saved',
+  'analyzed',
+  'fallback',
+  'error',
+  'purged',
+  'usage',
+];
 
 function rowToEntry(row: LedgerRow): LedgerEntry {
+  if (!OUTCOMES.includes(row.outcome as LedgerOutcome) || !(LEDGER_ACTIONS as readonly string[]).includes(row.action)) {
+    throw new TesseraError('UNAVAILABLE', `ledger entry ${row.id} is corrupt (unknown action/outcome); run repair() or inspect the database`);
+  }
   const detail = row.detail === null ? undefined : parseStoredJson<JsonValue>(row.detail, `ledger entry ${row.id} detail`);
   return {
     id: row.id,
@@ -72,6 +89,9 @@ export class SqliteLedgerRepository implements LedgerRepository {
     const id = requireNonEmptyString(entry.id, 'ledger.id');
     const workspaceId = requireNonEmptyString(entry.workspaceId, 'ledger.workspaceId');
     const action = requireNonEmptyString(entry.action, 'ledger.action');
+    if (!(LEDGER_ACTIONS as readonly string[]).includes(action)) {
+      throw new TesseraError('INVALID_ARGUMENT', `ledger.action must be one of ${LEDGER_ACTIONS.join(', ')}`);
+    }
     if (!OUTCOMES.includes(entry.outcome)) throw new TesseraError('INVALID_ARGUMENT', `ledger.outcome must be one of ${OUTCOMES.join(', ')}`);
     const at = requireNonEmptyString(entry.at, 'ledger.at');
     const sessionId = requireOptionalNonEmptyString(entry.sessionId, 'ledger.sessionId');

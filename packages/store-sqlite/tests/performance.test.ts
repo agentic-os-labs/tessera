@@ -100,6 +100,7 @@ describe('SQLite store performance baseline', () => {
       lastArtifactId = ingested.artifact.id;
     }
 
+    const diagnostics = await handle.diagnostics();
     const summary = {
       chars: lastText.length,
       chunks,
@@ -115,8 +116,8 @@ describe('SQLite store performance baseline', () => {
       getMaxMs: round(Math.max(...getMs)),
       dedupeIngestMedianMs: round(median(dedupeMs)),
       commonSearchMedianMs: round(median(commonSearchMs)),
-      artifacts: handle.diagnostics().artifacts,
-      chunksIndexed: handle.diagnostics().chunks,
+      artifacts: diagnostics.artifacts,
+      chunksIndexed: diagnostics.chunks,
     };
     // Kept as a single line so the baseline is easy to copy into the README and progress ledger.
     console.log(`PERF_BASELINE ${JSON.stringify(summary)}`);
@@ -131,6 +132,6 @@ describe('SQLite store performance baseline', () => {
     // The hot path must stay far below the context it saves (60,000 chars ~ 15,000 estimated tokens).
     expect(summary.ingestMedianMs + summary.searchMedianMs + summary.getMedianMs).toBeLessThan(3_000);
     expect(lastArtifactId).toMatch(/^art_/);
-    expect(handle.diagnostics().ok).toBe(true);
+    expect((await handle.diagnostics()).ok).toBe(true);
   }, 60_000);
 });
