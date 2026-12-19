@@ -34,7 +34,7 @@ Registered by default (3 tools; no admin tool schema cost when off):
 |---|---|---|---|
 | `ctx_search` | Bounded workspace/session search over captured results. | `query` (required, 1–2000 chars), `limit` (1–20, default 8), `maxSnippetChars` (80–1200, default 400), `scope` (`workspace` default / `session`). No `tool` filter in v1 (D13). | `{ok, workspaceId, query, scope, hitCount, truncated, estimatedTokens, hits[]}` where a hit has `artifactId`, `snippet`, `location` (`blocks[n]`), code-point `start`/`end`, `tool`, `callId`, `sessionId`, `createdAt`, `score`. Rendered text is capped at 6,000 chars by dropping trailing hits and setting `truncated: true`; snippets are never full content. |
 | `ctx_get` | Recover a captured artifact (pointer recovery + evidence paging). | `artifactId` (required), `blockIndex` (≥0, default 0), `offset` (≥0, default 0), `maxChars` (500–16000, default 4000). **Offsets and `maxChars` are Unicode code points** (D12). | `{ok, artifactId, workspaceId, tool, callId, sessionId, createdAt, blockIndex, blockType: text|data|binary, offset, endOffset, totalChars, totalBlocks, text, truncated, nextOffset?, mediaType?, byteSize?, name?}`. Data blocks return pretty-printed JSON; binary blocks return reference metadata only (no bytes); `nextOffset` is present only when more content exists. |
-| `ctx_resume` | Save / load / list **this session's** checkpoint. | `action: save|load|list` (required); optional `title` (≤200), `items` (save: 1–100 items, `kind` ∈ goal/decision/fact/next-step/open-question, `text` ≤2000, optional `id` ≤64, optional `evidence` ≤8 refs each with `artifactId`, `blockIndex`, `start`, `end`, `note` ≤500), `expectedRevision` (≥0), `maxChars` (500–16000, default 6000), `includeEvidence` (bool, default true). | Single object schema: save returns `{ok, action:'save', checkpointId, revision, title?, itemCount, totalChars, updatedAt}`; load returns `{ok, action:'load', found, checkpointId?, revision?, title?, itemCount?, totalChars?, updatedAt?, items?, truncated?, omittedItems?, evidenceOmitted?}`; list returns item previews (≤160 chars) + `charCount` for the **latest** checkpoint (D8; no history). |
+| `ctx_resume` | Save / load / list **this session's** checkpoint. | `action: save|load|list` (**required** — a missing action is an `INVALID_ARGUMENT`, never a silent default); `save` accepts `title` (≤200), `items` (1–100 items, `kind` ∈ goal/decision/fact/next-step/open-question, `text` ≤2000, optional `id` ≤64, optional `evidence` ≤8 refs each with `artifactId`, `blockIndex`, `start`, `end`, `note` ≤500), `expectedRevision` (≥0) and **rejects** `maxChars`/`includeEvidence`; `load`/`list` accept `maxChars` (500–16000, default 6000) and `includeEvidence` (bool, default true; validated, unused for list) and **reject** `title`/`items`/`expectedRevision`. | Single object schema: save returns `{ok, action:'save', checkpointId, revision, title?, itemCount, totalChars, updatedAt}`; load returns `{ok, action:'load', found, checkpointId?, revision?, title?, itemCount?, totalChars?, updatedAt?, items?, truncated?, omittedItems?, evidenceOmitted?}`; list returns item previews (≤160 chars) + `charCount` for the **latest** checkpoint (D8; no history). |
 
 Model arguments can **never** choose another workspace or session: `ctx_search`
 `scope: 'session'` resolves to the caller's own session; `ctx_resume` always
@@ -80,7 +80,7 @@ about and shown by `ctx_doctor` (`unknownKeys=…`) but never fail activation.
 | `principalId` | `'dsh'` | Provenance only (non-empty, ≤64), not a DSH account identity. |
 | `dataDir` | `<DSH_HOME>/data/tessera-dsh` | Local store directory (config > `TESSERA_DSH_DATA_DIR` > default). `~` expanded; resolved absolute. Ignored in remote mode. Mirrors DSH's data category (D4). |
 | `remoteUrl` / `remoteToken` | `null` / `null` | Remote mode only when **both** are present (config wins per field over `TESSERA_DSH_URL` / `TESSERA_DSH_TOKEN`). URL must be absolute `http(s)`, without credentials/query/fragment. Token must be a single non-empty token (≤8192) and is **never** logged, recorded or returned. Half configuration warns and keeps local mode. |
-| `remoteTimeoutMs` | `5000` | Per remote request, 250–60000. Worst-case tool stall ≈ 2× (search/get + awaited ledger record); capture ≈ 2× (ingest + read-back; its ledger write is background); resume note ≈ 1× (its ledger write is background). |
+| `remoteTimeoutMs` | `5000` | **Per remote request**, 250–60000. It is **not** a whole-operation deadline: one call can issue several requests (see [Remote request counts and latency](#remote-request-counts-and-latency)). Total worst case ranges from 1 request (admin tools, resume note load) to 4 requests (~20 s at the default) for `ctx_resume save` conflicting without `expectedRevision`. |
 | `captureEnabled` | `true` | Ingest eligible large successful text results (D1). `false` = fully off (no ingest, no replace, no ledger). |
 | `replaceLargeResults` | `true` | Return a verified bounded pointer; requires `captureEnabled`. `false` = capture-only/observe mode (DSH spill still bounds the visible result). |
 | `captureMinChars` | `4000` | 500–1,000,000; applies to capture and replacement eligibility (`totalChars >= captureMinChars`). |
@@ -109,6 +109,34 @@ Environment fallbacks: `TESSERA_DSH_DATA_DIR`, `TESSERA_DSH_URL`,
 `TESSERA_DSH_TOKEN`. `DSH_HOME` (explicit path, `~` expanded, empty/whitespace
 = unset, else `~/.dsh`) determines the default data directory. No environment
 variable is read for workspace identity.
+
+### Remote request counts and latency
+
+`remoteTimeoutMs` bounds **each** HTTP request, not the whole tool call. Ledger
+`record` calls on the tool paths are awaited (so failures are counted before
+the call returns); capture, resume-note and usage ledger writes are backgrounded.
+At the default `remoteTimeoutMs: 5000`, the blocking worst case per operation is:
+
+| Operation | Blocking remote requests (worst case) | Blocking bound at default |
+|---|---|---|
+| `ctx_search` (success or failure) | search + awaited ledger `record` = 2 | 10 s |
+| `ctx_get` success / not-found / get error | get + awaited `record` = 2 | 10 s |
+| `ctx_get` out-of-range `blockIndex` | failed get + `0..1` block-count read + awaited error `record` = 3 | 15 s |
+| `ctx_resume load` / `list` | load + awaited `record` = 2 | 10 s |
+| `ctx_resume save` with `expectedRevision` (success) | save = 1 | 5 s |
+| `ctx_resume save` without `expectedRevision` (success) | pre-load (latest revision) + save = 2 | 10 s |
+| `ctx_resume save` CONFLICT with `expectedRevision` | save + conflict re-load + awaited error `record` = 3 | 15 s |
+| `ctx_resume save` CONFLICT without `expectedRevision` | pre-load + save + conflict re-load + awaited error `record` = 4 | 20 s |
+| `ctx_stats` / `ctx_purge` / `ctx_doctor` (remote) | one request = 1 | 5 s |
+| Capture (`tools/post-execute`) | ingest + read-back get = 2 blocking (ledger `record` runs in the background and may add 1 more after the hook returns) | 10 s blocking (+5 s background) |
+| Resume note (`agent/created`) | load = 1 blocking, also capped by `resumeNoteTimeoutMs` (default 1000 ms) for the hook; ledger `record` in the background | ≤1 s for the hook (+5 s background) |
+| Usage (`session/event`) | 0 blocking; ledger `record` in the background = 1 | 0 blocking (+5 s background) |
+
+The request counts above are pinned by tests (`lifecycle.test.ts`: save
+conflict without `expectedRevision` = 4 requests, out-of-range `ctx_get` = 3
+requests, save conflict with `expectedRevision` = 3 requests). A hanging service
+is therefore bounded per request but a multi-request path can stall for several
+× `remoteTimeoutMs`; lower `remoteTimeoutMs` if a tighter total bound matters.
 
 ## What gets captured and replaced
 
@@ -321,7 +349,7 @@ live-only, so old events are never double-counted).
 
 ```sh
 pnpm --filter @agenticos/tessera-dsh typecheck   # ensures core/store/client libs, then tsc --noEmit
-pnpm --filter @agenticos/tessera-dsh test        # 130 tests across 11 files
+pnpm --filter @agenticos/tessera-dsh test        # 132 tests across 11 files
 pnpm --filter @agenticos/tessera-dsh build       # self-contained lib/index.js
 node scripts/check-boundary.mjs                  # core boundary (store/core untouched)
 ```
@@ -331,26 +359,32 @@ node scripts/check-boundary.mjs                  # core boundary (store/core unt
 ran it is a no-op. `scripts/build.mjs` bundles `src/index.ts` with esbuild
 (ESM, node22, sourcemap) and **fails the build** if core/store-sqlite/client
 modules are not inlined, if any `@agenticos/tessera-*` or `@deepseek-ai/*`
-runtime import remains, if `node:sqlite` is not kept as a builtin, or if the
-plugin contract exports (`name`, `inject`, `apply`, tool lists) are missing.
+runtime import remains in static `from`/`import(...)`/`require(...)` form, if
+`node:sqlite` is not kept as a builtin, or if the plugin contract exports
+(`name`, `inject`, `apply`, tool lists) are missing.
 
 Latest lane evidence (worktree base `2c0427a`):
 
 - `pnpm --filter @agenticos/tessera-dsh typecheck` → exit 0.
-- `pnpm --filter @agenticos/tessera-dsh test` → **130 passed / 11 files**
-  (workspace 15, config 9, tools 27, admin 12, capture 22, resume 15, usage 9,
-  lifecycle 7, build 4, package 6, schema-cost 4).
+- `pnpm --filter @agenticos/tessera-dsh test` → **132 passed / 11 files**
+  (workspace 16, config 9, tools 27, admin 12, capture 22, resume 15, usage 9,
+  lifecycle 8, build 4, package 6, schema-cost 4).
 - `pnpm --filter @agenticos/tessera-dsh build` → exit 0,
-  **278,338-byte** `lib/index.js`; core (12 modules), store-sqlite (12 modules)
+  **278,900-byte** `lib/index.js`; core (12 modules), store-sqlite (12 modules)
   and client (2 modules) inlined; `node:sqlite` builtin preserved; no
-  `@agenticos`/`@deepseek-ai` runtime import.
+  `@agenticos`/`@deepseek-ai` runtime import in `from`/`import()`/`require()`.
 - `node scripts/check-boundary.mjs` → OK. Store/core untouched
   (`pnpm --filter @agenticos/tessera-store-sqlite test` not re-run in this lane;
   coordinator runs the full gate).
-- Parent-failing proof: the new production tests run against base `2c0427a`
-  fail (production modules `config`/`workspace`/`capture`/`resume-note`/`usage`
-  do not exist; `package.test.ts` fails 5/6 on the probe manifest/patch/row and
-  missing store devDependency). Recorded in
+- Parent-failing proof (reproduced on a `2c0427a` snapshot with the new tests):
+  9 new suites fail collection (`admin`, `build`, `resume`, `capture`, `config`,
+  `lifecycle`, `tools`, `usage`, `workspace`) + `package.test.ts` fails 5/6 on
+  the probe manifest/patch/row and missing store devDependency = **14 failed
+  items**; **5 tests pass** (4 unchanged carried-over `schema-cost` tests + 1
+  engines guard). Missing modules on the parent: `workspace`, `config`,
+  `capture`, `errors`, `usage` (the harness's `../src/workspace.js` import
+  fails `admin`/`build`/`resume`; `resume-note.ts` exists on the parent but only
+  with the probe exports, no `buildResumeNote`/`buildResumeMessage`). Recorded in
   [`docs/progress/tessera-local/dsh-adapter.md`](../../docs/progress/tessera-local/dsh-adapter.md).
 
 Tests are fake-context + real SQLite store (a second in-process handle shares
@@ -399,10 +433,12 @@ are listed in [`docs/dsh-adapter.md`](../../docs/dsh-adapter.md).
   SQLite 3.53.3 (store lane) and DSH's Electron runtime Node 24.22.3 / SQLite
   3.54.1 + FTS5 (design recon, live probe); older Node 22.x builds are not
   verified.
-- Remote mode: worst-case tool stalls are bounded by `remoteTimeoutMs` as
-  documented above; remote failures in capture/resume fail open, retrieval
-  fails visibly. TLS/production auth and hosted deployment (`OPS-01`) are out
-  of scope; mock/service tests only in this lane.
+- Remote mode: `remoteTimeoutMs` bounds each request, not a whole tool call;
+  the blocking worst case is 1–4 requests (5–20 s at the default) as listed in
+  [Remote request counts and latency](#remote-request-counts-and-latency).
+  Remote failures in capture/resume fail open; retrieval fails visibly.
+  TLS/production auth and hosted deployment (`OPS-01`) are out of scope;
+  mock/service tests only in this lane.
 - Local data is unencrypted on disk (store limit); no retention job; a real
   purge removes artifacts/chunks/content files but keeps append-only ledger
   and change-log history.

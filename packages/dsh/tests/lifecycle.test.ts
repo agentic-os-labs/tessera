@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConfigError } from '../src/config.js';
+import { measureToolSchemaCosts } from '../src/schema-cost.js';
 import {
   callTool,
   failureResponse,
@@ -131,7 +132,15 @@ describe('activation, degraded store and lifecycle', () => {
       expect(ctx.warnings.some((warning) => warning.includes('ignoring unknown config key(s): observationDir, somethingNew'))).toBe(true);
       expect(ctx.infos[0]).toContain('tessera-dsh applied:');
       expect(ctx.infos[0]).toContain('tools=ctx_search,ctx_get,ctx_resume,ctx_stats,ctx_doctor,ctx_purge');
-      expect(ctx.infos[0]).toContain('schemaBytes=');
+      // Apply-time P-06 schema measurement covers exactly the registered tool surface.
+      const measured = measureToolSchemaCosts(ctx.registered);
+      expect(measured.tools.map((cost) => cost.name)).toEqual([
+        'ctx_search', 'ctx_get', 'ctx_resume', 'ctx_stats', 'ctx_doctor', 'ctx_purge',
+      ]);
+      expect(ctx.infos[0]).toContain(`schemaBytes=${measured.totalBytes}`);
+      expect(ctx.infos[0]).toContain(`schemaTokens~${measured.totalEstimatedTokens}`);
+      expect(measured.totalBytes).toBeGreaterThan(0);
+      expect(measured.totalEstimatedTokens).toBe(Math.ceil(measured.totalBytes / 4));
       const doctor = await callTool(ctx, 'ctx_doctor', {}, makeExec(agent));
       const configCheck = doctor.value.checks.find((check: any) => check.name === 'config');
       expect(configCheck?.ok).toBe(true);
@@ -383,6 +392,69 @@ describe('remote mode preserved (same tools/capture/resume; fail visibly vs fail
       expect(conflictRecord.body.detail).toMatchObject({ errorCode: 'CONFLICT', latestRevision: 2 });
       // Explicit expectedRevision skips the pre-load; the latest revision is read once on conflict.
       expect(r.stub.calls.filter((call) => call.op === 'loadCheckpoint')).toHaveLength(1);
+      // 3 remote requests in the worst case for save with explicit expectedRevision: save + re-load + error record.
+      expect(r.stub.calls.map((call) => call.op)).toEqual(['saveCheckpoint', 'loadCheckpoint', 'record']);
+    } finally {
+      await r.close();
+    }
+  });
+
+  it('matches the documented remote request counts for the slowest retry paths (save conflict 4, get out-of-range 3)', async () => {
+    const calls: StubCall[] = [];
+    const handlers: Record<string, StubHandler> = {
+      loadCheckpoint: (body) => okResponse(remoteCheckpoint({
+        workspaceId: WS,
+        sessionId: body.sessionId,
+        revision: 2,
+        items: [{ id: 'g1', kind: 'goal', text: 'latest' }],
+      })),
+      saveCheckpoint: () => failureResponse('CONFLICT', 'expected checkpoint revision 2, latest is 2', false, 409),
+      get: (body) => {
+        if (body?.range?.fromBlock === 0) {
+          return okResponse(remoteGetResult({ id: 'art_x', workspaceId: WS, text: 'one block only' }));
+        }
+        return failureResponse('INVALID_ARGUMENT', 'range must satisfy 0 <= fromBlock <= toBlockExclusive <= 1', false, 400);
+      },
+      record: (body) => {
+        calls.push({ op: 'record', body, url: '', authorization: null });
+        return okResponse({ id: 'ledger_remote', outcome: body.outcome ?? 'ok', at: '2026-12-18T00:00:00.000Z', ...body });
+      },
+    };
+    const r = remoteSetup(handlers);
+    try {
+      // save without expectedRevision on a stale/racing checkpoint: pre-load → save (CONFLICT) → re-load → error record.
+      const saveError = await expectError(
+        callTool(r.ctx, 'ctx_resume', { action: 'save', items: [{ kind: 'goal', text: 'racing' }] }, makeExec(r.agent)),
+        'CONFLICT',
+        /latest stored revision is 2/,
+      );
+      expect(saveError.message).toContain('expectedRevision: 2');
+      expect(r.stub.calls.map((call) => call.op)).toEqual(['loadCheckpoint', 'saveCheckpoint', 'loadCheckpoint', 'record']);
+      expect(r.stub.calls[3]?.body).toMatchObject({
+        action: 'error',
+        outcome: 'error',
+        tool: 'ctx_resume',
+        detail: { errorCode: 'CONFLICT', latestRevision: 2 },
+      });
+
+      // ctx_get with an out-of-range blockIndex: failed get → probe get (0..1) → error record.
+      r.stub.calls.length = 0;
+      const getError = await expectError(
+        callTool(r.ctx, 'ctx_get', { artifactId: 'art_x', blockIndex: 3, maxChars: 500 }, makeExec(r.agent)),
+        'INVALID_ARGUMENT',
+        /blockIndex 3 is out of range: artifact art_x has 1 block\(s\)/,
+      );
+      expect(getError.message).toContain('0..0');
+      expect(r.stub.calls.map((call) => call.op)).toEqual(['get', 'get', 'record']);
+      expect(r.stub.calls[0]?.body.range).toEqual({ fromBlock: 3, toBlockExclusive: 4 });
+      expect(r.stub.calls[1]?.body.range).toEqual({ fromBlock: 0, toBlockExclusive: 1 });
+      expect(r.stub.calls[2]?.body).toMatchObject({
+        action: 'error',
+        outcome: 'error',
+        tool: 'ctx_get',
+        artifactId: 'art_x',
+        detail: { errorCode: 'INVALID_ARGUMENT', retryable: false },
+      });
     } finally {
       await r.close();
     }

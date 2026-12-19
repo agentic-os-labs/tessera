@@ -155,6 +155,36 @@ describe('workspace mapping (recon §1.3, D11)', () => {
     expect(resolved?.workspaceId).not.toBe(workspaceIdFromKey('host:edge-1:/srv/app'));
   });
 
+  it('never falls back to a local cwd when a non-local host is selected without a usable cwd', () => {
+    const session = { id: 's1', header: { id: 's1', cwd: '/local/project' } };
+    const options = { config: { workspaceId: null }, platform: 'linux' as const, realpath: noRealpath };
+    // Host selected with a blank cwd; a naive fallback would use the service default/last local directory.
+    const wd = fakeWorkingDirectory({ s1: { cwd: '   ', hostId: 'edge-1' } }, { defaultDirectory: '/local/default' });
+    expect(resolveWorkspace(session, { ...options, workingDirectory: wd })).toBeNull();
+    // A host object without a cwd field is equally unresolved — never header/local cwd.
+    const hostWithoutCwd = { host: () => ({ id: 'edge-2' }), get: () => '/local/project' };
+    expect(resolveWorkspace(session, { ...options, workingDirectory: hostWithoutCwd })).toBeNull();
+    // Session scope refuses (tools error, hooks skip) instead of mapping the remote session locally.
+    expect(resolveSessionScope(makeAgent('s1', { cwd: '/local/project' }), {
+      ...options,
+      config: { workspaceId: null, principalId: 'dsh' },
+      workingDirectory: wd,
+    })).toBeNull();
+    // An explicit workspaceId override still applies and keeps the host provenance.
+    expect(resolveWorkspace(session, {
+      config: { workspaceId: 'ws_remote_override' },
+      workingDirectory: wd,
+      platform: 'linux',
+      realpath: noRealpath,
+    })).toEqual({
+      workspaceId: 'ws_remote_override',
+      source: 'override',
+      cwd: '',
+      hostId: 'edge-1',
+      key: 'override:ws_remote_override',
+    });
+  });
+
   it('honours the workspaceId override for every session, even without a cwd', () => {
     const options = { config: { workspaceId: 'ws_team_shared' }, workingDirectory: null, platform: 'linux' as const, realpath: noRealpath };
     const noCwd = resolveWorkspace({ id: 's1', header: { id: 's1' } }, options);

@@ -54,4 +54,4 @@
         # dataDir: !!js process.env.TESSERA_DSH_DATA_DIR || null   # default <DSH_HOME>/data/tessera-dsh
         # remoteUrl: http://127.0.0.1:8797
         # remoteToken: !!js process.env.TESSERA_DSH_TOKEN || null
-        # remoteTimeoutMs: 5000        # 250-60000; per remote request
+        # remoteTimeoutMs: 5000        # 250-60000; per remote request (NOT a whole-operation deadline; see README request-count table)

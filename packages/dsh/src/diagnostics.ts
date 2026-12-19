@@ -5,7 +5,7 @@
  * callers pass counters, tool/call ids, reasons, error codes and sizes only.
  * The ring is bounded by `diagnosticsMax` (default 200); counters are monotonic.
  */
-import { boundText, isRecord, safeString } from './text.js';
+import { boundText, isRecord } from './text.js';
 
 export const DIAGNOSTIC_SUMMARY_MAX_CHARS = 240;
 const FIELD_PREVIEW_MAX_CHARS = 160;
@@ -168,9 +168,4 @@ export class Diagnostics {
       dropped: this.dropped,
     };
   }
-}
-
-/** Read a string field for a diagnostic without throwing. */
-export function diagnosticString(value: unknown): string {
-  return safeString(value);
 }

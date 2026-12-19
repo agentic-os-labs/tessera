@@ -16,7 +16,8 @@
  * - `render` is the bounded model-facing text; the canonical `value` is the
  *   structured result PTC programs consume.
  */
-import { TesseraError, type Checkpoint, type CheckpointItem, type JsonValue, type SearchHit } from '@agenticos/tessera-core';
+import { TesseraError, type ArtifactContent, type Checkpoint, type CheckpointItem, type JsonValue, type SearchHit } from '@agenticos/tessera-core';
+import { PLUGIN_VERSION } from './config.js';
 import { AdapterError, errorFields, errorMessage } from './errors.js';
 import type { AdapterRuntime } from './runtime.js';
 import {
@@ -710,7 +711,7 @@ function buildGetTool(runtime: AdapterRuntime): ToolDefinitionLike {
           fallback: GET_DEFAULT_MAX_CHARS,
         });
 
-        let fetched;
+        let fetched: ArtifactContent;
         try {
           fetched = await runtime.tessera.get(
             { workspaceId: scope.workspaceId, artifactId },
@@ -852,9 +853,9 @@ const RESUME_PARAMETERS: Record<string, unknown> = {
     action: {
       type: 'string',
       enum: ['save', 'load', 'list'],
-      description: 'save writes this session\'s checkpoint; load reads its latest checkpoint (bounded); list summarizes the latest checkpoint\'s items.',
+      description: 'Required. save writes this session\'s checkpoint; load reads its latest checkpoint (bounded); list summarizes the latest checkpoint\'s items.',
     },
-    title: { type: 'string', description: 'save: short checkpoint title (<= 200 chars).' },
+    title: { type: 'string', description: 'save only: short checkpoint title (<= 200 chars).' },
     items: {
       type: 'array',
       description: 'save: checkpoint items (1-100 items, total text <= 16000 chars).',
@@ -880,12 +881,12 @@ const RESUME_PARAMETERS: Record<string, unknown> = {
     },
     maxChars: {
       type: 'integer',
-      description: 'load/list: bound on returned item text (500-16000, default 6000; values outside are clamped).',
+      description: 'load/list only: bound on returned item text (500-16000, default 6000; values outside are clamped). Rejected with action "save".',
       default: RESUME_DEFAULT_MAX_CHARS,
     },
     includeEvidence: {
       type: 'boolean',
-      description: 'load/list: include evidence refs in load output (default true).',
+      description: 'load only: include evidence refs in load output (default true); accepted but unused for list; rejected with action "save".',
       default: true,
     },
   },
@@ -1146,10 +1147,16 @@ function buildResumeTool(runtime: AdapterRuntime): ToolDefinitionLike {
       return runDefaultTool(runtime, 'ctx_resume', exec, async (scope, startedAt, setErrorDetail) => {
         const args = expectArgs('ctx_resume', rawArgs);
         rejectUnknownKeys('ctx_resume', args, ['action', 'title', 'items', 'expectedRevision', 'maxChars', 'includeEvidence']);
+        if (args.action === undefined) {
+          throw new AdapterError('INVALID_ARGUMENT', 'ctx_resume: "action" is required and must be one of "save", "load", "list"');
+        }
         const action = readEnumArg('ctx_resume', args, 'action', ['save', 'load', 'list'] as const, 'load');
 
         if (action === 'save') {
           if (args.items === undefined) throw new AdapterError('INVALID_ARGUMENT', 'ctx_resume: "items" is required for action "save"');
+          if (args.maxChars !== undefined || args.includeEvidence !== undefined) {
+            throw new AdapterError('INVALID_ARGUMENT', 'ctx_resume: "maxChars" and "includeEvidence" are only valid with action: "load" or "list"');
+          }
           const title = readOptionalString('ctx_resume', args, 'title', RESUME_MAX_TITLE_CHARS);
           const expectedRevision = args.expectedRevision === undefined
             ? undefined
@@ -1690,7 +1697,7 @@ function buildDoctorTool(runtime: AdapterRuntime, toolNames: readonly string[]):
         checks.push({
           name: 'adapter',
           ok: true,
-          detail: `plugin=tessera-dsh version=0.0.1 mode=${bridge.mode} execToolEnabled=false executionDecision=disabled-by-default`,
+          detail: `plugin=tessera-dsh version=${PLUGIN_VERSION} mode=${bridge.mode} execToolEnabled=false executionDecision=disabled-by-default`,
         });
         checks.push({
           name: 'config',

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PLUGIN_VERSION } from '../src/config.js';
 import {
   callTool,
   FakeContext,
@@ -293,6 +294,8 @@ describe('ctx_doctor', () => {
         expect(check?.ok, `doctor check ${name} failed: ${check?.detail ?? ''}`).toBe(true);
       }
       expect(byName.get('tools')?.detail).toContain('ctx_search,ctx_get,ctx_resume,ctx_stats,ctx_doctor,ctx_purge');
+      expect(byName.get('adapter')?.detail).toContain(`version=${PLUGIN_VERSION}`);
+      expect(byName.get('adapter')?.detail).toMatch(/version=\d+\.\d+\.\d+/);
       expect(byName.get('execution')?.detail).toContain('ctx_execute=absent');
       expect(byName.get('capture')?.detail).toContain('minChars=4000');
       expect(byName.get('capture')?.detail).toContain('hardExcluded=ctx_*,run_code');

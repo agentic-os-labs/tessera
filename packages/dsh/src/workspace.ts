@@ -133,10 +133,12 @@ function readHost(
 ): { id: string; cwd: string } | null {
   try {
     const host = workingDirectory?.host?.(session);
-    if (host === null || typeof host !== 'object') return null;
-    const cwd = typeof host.cwd === 'string' ? host.cwd.trim() : '';
-    if (cwd.length === 0) return null;
+    if (host === null || host === undefined || typeof host !== 'object') return null;
+    // A selected non-local host is authoritative even when its cwd is missing/blank:
+    // returning the host marker lets the resolver treat the session as unresolved
+    // instead of falling back to the local workingDirectory/header cwd.
     const id = typeof host.id === 'string' && host.id.trim().length > 0 ? host.id.trim() : 'remote';
+    const cwd = typeof host.cwd === 'string' ? host.cwd.trim() : '';
     return { id, cwd };
   } catch {
     return null;
@@ -185,6 +187,9 @@ export function resolveWorkspace(
     };
   }
   if (host !== null) {
+    // Non-local execution host with no usable cwd: never map the session onto a local
+    // workspace. It stays unresolved (tools error, hooks skip) unless workspaceId overrides.
+    if (host.cwd.length === 0) return null;
     const key = `host:${host.id}:${normalizeHostCwd(host.cwd)}`;
     return {
       workspaceId: workspaceIdFromKey(key),

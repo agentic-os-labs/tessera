@@ -1009,9 +1009,19 @@ describe('ctx_resume', () => {
     }
   });
 
-  it('rejects save-only and load/list-only argument combinations clearly', async () => {
+  it('requires action and rejects save-only/load-only argument combinations in both directions', async () => {
     const r = await rig();
     try {
+      // `action` is required: a missing action never silently defaults to "load".
+      for (const args of [{}, { items: [{ kind: 'goal', text: 'x' }] }, { maxChars: 6000 }]) {
+        await expectAdapterError(
+          callTool(r.ctx, 'ctx_resume', args, makeExec(r.agent)),
+          'INVALID_ARGUMENT',
+          /"action" is required and must be one of "save", "load", "list"/,
+        );
+      }
+      expect(await r.reader.checkpoint(WS, 'session_1')).toBeNull();
+
       for (const action of ['load', 'list'] as const) {
         await expectAdapterError(
           callTool(r.ctx, 'ctx_resume', { action, items: [{ kind: 'goal', text: 'x' }] }, makeExec(r.agent)),
@@ -1023,7 +1033,21 @@ describe('ctx_resume', () => {
           'INVALID_ARGUMENT',
           /only valid with action: "save"/,
         );
+        await expectAdapterError(
+          callTool(r.ctx, 'ctx_resume', { action, title: 'x' }, makeExec(r.agent)),
+          'INVALID_ARGUMENT',
+          /only valid with action: "save"/,
+        );
       }
+      // load/list-only args are rejected for save (never silently ignored).
+      for (const extra of [{ maxChars: 1000 }, { includeEvidence: false }, { maxChars: 1000, includeEvidence: true }]) {
+        await expectAdapterError(
+          callTool(r.ctx, 'ctx_resume', { action: 'save', items: [{ kind: 'goal', text: 'x' }], ...extra }, makeExec(r.agent)),
+          'INVALID_ARGUMENT',
+          /"maxChars" and "includeEvidence" are only valid with action: "load" or "list"/,
+        );
+      }
+      expect(await r.reader.checkpoint(WS, 'session_1')).toBeNull();
       await expectAdapterError(
         callTool(r.ctx, 'ctx_resume', { action: 'load', maxChars: 'lots' }, makeExec(r.agent)),
         'INVALID_ARGUMENT',
@@ -1034,8 +1058,20 @@ describe('ctx_resume', () => {
         'INVALID_ARGUMENT',
         /"includeEvidence" must be a boolean/,
       );
+      // list accepts includeEvidence (validated, unused) and still enforces its type.
+      const listWithFlag = await callTool(r.ctx, 'ctx_resume', { action: 'list', includeEvidence: false }, makeExec(r.agent));
+      expect(listWithFlag.value).toEqual({ ok: true, action: 'list', found: false });
+      await expectAdapterError(
+        callTool(r.ctx, 'ctx_resume', { action: 'list', includeEvidence: 'no' }, makeExec(r.agent)),
+        'INVALID_ARGUMENT',
+        /"includeEvidence" must be a boolean/,
+      );
       // No delete/clear action exists in v1.
       await expectAdapterError(callTool(r.ctx, 'ctx_resume', { action: 'delete' }, makeExec(r.agent)), 'INVALID_ARGUMENT', /"action" must be one of/);
+      // Every rejected call after scope resolution wrote exactly one error ledger entry (3 + 6 + 3 + 2 + 1 + 1 = 16).
+      const errors = (await r.reader.ledger(WS)).filter((entry) => entry.action === 'error' && entry.tool === 'ctx_resume');
+      expect(errors).toHaveLength(16);
+      expect(await r.reader.checkpoint(WS, 'session_1')).toBeNull();
     } finally {
       await r.close();
     }

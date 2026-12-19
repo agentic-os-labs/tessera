@@ -79,7 +79,8 @@ if (remainingImport !== null) fail(`lib/index.js still imports ${remainingImport
 if (!/from\s+["']node:sqlite["']|import\s*\(\s*["']node:sqlite["']\s*\)|require\(\s*["']node:sqlite["']\s*\)/.test(output)) {
   fail('lib/index.js does not reference the node:sqlite builtin (the local store must stay on the host runtime builtin)');
 }
-if (/from\s+["'](@deepseek-ai\/[^"']+)["']/.test(output)) fail('lib/index.js imports a @deepseek-ai/* package at runtime');
+const deepseekImport = /(?:from\s+|import\s*\(|require\s*\()\s*["'](@deepseek-ai\/[^"']+)["']/.exec(output);
+if (deepseekImport !== null) fail(`lib/index.js imports ${deepseekImport[1]} at runtime`);
 
 const imported = await import(pathToFileURL(outfile).href);
 for (const exported of ['name', 'inject', 'apply', 'EXECUTION_DECISION', 'DEFAULT_TOOL_NAMES', 'ADMIN_TOOL_NAMES']) {

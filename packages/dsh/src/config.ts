@@ -90,6 +90,11 @@ export interface ResolvedConfig {
   /** Sanitized display URL of the remote service (never credentials); empty in local mode. */
   remoteUrl: string;
   remoteWarning: string;
+  /**
+   * Per-request remote timeout in milliseconds (250–60000, default 5000). This is
+   * NOT a whole-operation deadline: one tool call can issue several requests
+   * (see the remote request-count table in `packages/dsh/README.md`).
+   */
   remoteTimeoutMs: number;
   captureEnabled: boolean;
   replaceLargeResults: boolean;
