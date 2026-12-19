@@ -1,9 +1,0 @@
-[session] {"type":"session","sessionId":"session-f5b7f2b2-2f96-4af5-9aad-5c65283f2290","cwd":"C:\\Users\\TomSebastian\\AppData\\Local\\Temp\\tessera-dsh-probe\\workspace"}
-[tool_call] tool=tessera_probe input={"message":"tessera live probe two with spill evidence","padChars":60000}
-[tool_result] callId=call_chatcmpl-probe-1 status=completed resultLen=8192 truncated=True tail=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-[tool_call] tool=tessera_probe_report input={"limit":40}
-[tool_result] callId=call_chatcmpl-probe-2 status=completed resultLen=2252 truncated= tail==true anySpill=true
-  #12 tools/pre-execute[default] pre-execute enter tool=tessera_probe_report args={"limit":40}
-  #13 tools/pre-execute[default] pre-execute decision=allow tool=tessera_probe_report
-[text] {"type":"text","text":"Probe complete. I called tessera_probe and tessera_probe_report."}
-[final] {"type":"final","sessionId":"session-f5b7f2b2-2f96-4af5-9aad-5c65283f2290","reason":{"kind":"completed"},"text":"Probe complete. I called tessera_probe and tessera_probe_report."}

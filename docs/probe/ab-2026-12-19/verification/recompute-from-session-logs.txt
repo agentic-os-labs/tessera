@@ -1,0 +1,44 @@
+Tessera A/B — independent recomputation from committed session logs
+{
+  "generatedAt": "2026-12-19T14:33:22.805Z",
+  "pairsInIndex": 17,
+  "finalMatrixPairs": 16,
+  "finalMatrixRuns": 32,
+  "excludedPilotPairs": [
+    "pair-large-targeted-r1"
+  ],
+  "note": "Recomputed from committed session logs using official deepseek-flash prices; peak/off-peak classified per assistant-message UTC timestamp. Totals cover the 16-pair/32-run final matrix; the excluded pilot pair is recomputed per pair for provenance but excluded from totals.",
+  "totals": {
+    "offCost": 0.068173,
+    "onCost": 0.026079,
+    "savedCost": 0.042094,
+    "savedPct": 61.7,
+    "offTokens": 2254313,
+    "onTokens": 957183,
+    "savedTokens": 1297130
+  },
+  "assistantMessages": {
+    "offPeak": 207,
+    "peak": 0
+  },
+  "mismatchesWithAnalysisJson": 0
+}
+
+Per-pair/arm recomputation:
+{"pair":"pair-large-noretrieval-r1","inFinalMatrix":true,"arms":{"off":{"cost":0.005755,"tokens":169233,"input":34211,"cacheRead":134656,"output":366,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.005755218,"matchesAnalysis":true},"on":{"cost":0.002783,"tokens":51522,"input":16322,"cacheRead":34816,"output":384,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.002783148,"matchesAnalysis":true}}}
+{"pair":"pair-large-noretrieval-r2","inFinalMatrix":true,"arms":{"off":{"cost":0.004759,"tokens":169242,"input":27268,"cacheRead":141568,"output":406,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.004758503999999999,"matchesAnalysis":true},"on":{"cost":0.0007,"tokens":51753,"input":1900,"cacheRead":49408,"output":445,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.0007002239999999999,"matchesAnalysis":true}}}
+{"pair":"pair-large-noretrieval-r3","inFinalMatrix":true,"arms":{"on":{"cost":0.000765,"tokens":51512,"input":2453,"cacheRead":48640,"output":419,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.00076527,"matchesAnalysis":true},"off":{"cost":0.004698,"tokens":169180,"input":26980,"cacheRead":141824,"output":376,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.004698072,"matchesAnalysis":true}}}
+{"pair":"pair-large-noretrieval-r4","inFinalMatrix":true,"arms":{"on":{"cost":0.00067,"tokens":51328,"input":2079,"cacheRead":48896,"output":353,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.000670338,"matchesAnalysis":true},"off":{"cost":0.004878,"tokens":169367,"input":27848,"cacheRead":141056,"output":463,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.004878168,"matchesAnalysis":true}}}
+{"pair":"pair-large-targeted-r1","inFinalMatrix":false,"arms":{"off":{"cost":0.004803,"tokens":169105,"input":27666,"cacheRead":141056,"output":383,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.004802867999999999,"matchesAnalysis":true},"on":{"cost":0.00213,"tokens":62731,"input":10643,"cacheRead":51456,"output":632,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.002130018,"matchesAnalysis":true}}}
+{"pair":"pair-large-targeted-r1b","inFinalMatrix":true,"arms":{"off":{"cost":0.006065,"tokens":203635,"input":34222,"cacheRead":168704,"output":709,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.006064811999999999,"matchesAnalysis":true},"on":{"cost":0.002349,"tokens":62954,"input":12151,"cacheRead":50176,"output":627,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.002349378,"matchesAnalysis":true}}}
+{"pair":"pair-large-targeted-r2","inFinalMatrix":true,"arms":{"off":{"cost":0.00606,"tokens":203388,"input":33903,"cacheRead":168704,"output":781,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.006060162,"matchesAnalysis":true},"on":{"cost":0.002395,"tokens":63648,"input":12635,"cacheRead":50432,"output":581,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.002395146,"matchesAnalysis":true}}}
+{"pair":"pair-large-targeted-r3","inFinalMatrix":true,"arms":{"on":{"cost":0.001133,"tokens":62923,"input":3944,"cacheRead":58368,"output":611,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.001133304,"matchesAnalysis":true},"off":{"cost":0.005997,"tokens":203349,"input":33991,"cacheRead":168704,"output":654,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.005997161999999999,"matchesAnalysis":true}}}
+{"pair":"pair-large-targeted-r4","inFinalMatrix":true,"arms":{"on":{"cost":0.001205,"tokens":63367,"input":4377,"cacheRead":58368,"output":622,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.001204854,"matchesAnalysis":true},"off":{"cost":0.005093,"tokens":203261,"input":27731,"cacheRead":174848,"output":682,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.005093394,"matchesAnalysis":true}}}
+{"pair":"pair-medium-noretrieval-r1","inFinalMatrix":true,"arms":{"off":{"cost":0.003368,"tokens":95308,"input":19404,"cacheRead":75520,"output":384,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.0033675599999999995,"matchesAnalysis":true},"on":{"cost":0.002954,"tokens":51424,"input":17510,"cacheRead":33536,"output":378,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.0029539080000000003,"matchesAnalysis":true}}}
+{"pair":"pair-medium-noretrieval-r2","inFinalMatrix":true,"arms":{"off":{"cost":0.003511,"tokens":95097,"input":20503,"cacheRead":74240,"output":354,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.00351057,"matchesAnalysis":true},"on":{"cost":0.001986,"tokens":52200,"input":10168,"cacheRead":41472,"output":560,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.001985616,"matchesAnalysis":true}}}
+{"pair":"pair-medium-noretrieval-r3","inFinalMatrix":true,"arms":{"on":{"cost":0.000656,"tokens":51283,"input":2050,"cacheRead":48896,"output":337,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.0006563879999999999,"matchesAnalysis":true},"off":{"cost":0.00241,"tokens":95402,"input":12826,"cacheRead":82176,"output":400,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.0024104279999999996,"matchesAnalysis":true}}}
+{"pair":"pair-medium-noretrieval-r4","inFinalMatrix":true,"arms":{"on":{"cost":0.000759,"tokens":51999,"input":2098,"cacheRead":49408,"output":493,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.0007587240000000001,"matchesAnalysis":true},"off":{"cost":0.003277,"tokens":95480,"input":18815,"cacheRead":76288,"output":377,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.003277314000000001,"matchesAnalysis":true}}}
+{"pair":"pair-medium-targeted-r1","inFinalMatrix":true,"arms":{"off":{"cost":0.00329,"tokens":95616,"input":18628,"cacheRead":76544,"output":444,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.0032902319999999997,"matchesAnalysis":true},"on":{"cost":0.002406,"tokens":63759,"input":11740,"cacheRead":51200,"output":819,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.002406,"matchesAnalysis":true}}}
+{"pair":"pair-medium-targeted-r2","inFinalMatrix":true,"arms":{"off":{"cost":0.003356,"tokens":95556,"input":19082,"cacheRead":76032,"output":442,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.0033555959999999998,"matchesAnalysis":true},"on":{"cost":0.002247,"tokens":61774,"input":11824,"cacheRead":49408,"output":542,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.0022470240000000002,"matchesAnalysis":true}}}
+{"pair":"pair-medium-targeted-r3","inFinalMatrix":true,"arms":{"on":{"cost":0.001916,"tokens":102890,"input":6927,"cacheRead":94976,"output":987,"count":10,"peak":0,"off":10,"answerOk":true,"analysisCost":0.001916178,"matchesAnalysis":true},"off":{"cost":0.002392,"tokens":95818,"input":12742,"cacheRead":82688,"output":388,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.002392164,"matchesAnalysis":true}}}
+{"pair":"pair-medium-targeted-r4","inFinalMatrix":true,"arms":{"on":{"cost":0.001153,"tokens":62847,"input":3798,"cacheRead":58368,"output":681,"count":7,"peak":0,"off":7,"answerOk":true,"analysisCost":0.0011534040000000002,"matchesAnalysis":true},"off":{"cost":0.003263,"tokens":95381,"input":18714,"cacheRead":76288,"output":379,"count":6,"peak":0,"off":6,"answerOk":true,"analysisCost":0.003263364,"matchesAnalysis":true}}}

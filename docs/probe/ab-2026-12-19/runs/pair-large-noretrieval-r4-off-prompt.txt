@@ -1,0 +1,14 @@
+Controlled token-cost test. Follow these steps exactly, one tool call at a time; do not skip, combine, shorten, or reorder them.
+
+1. Call the pwsh tool exactly once with this command:
+   Get-Content -Raw .exp/big-large.txt
+
+2. After that result returns, call the pwsh tool four times, one at a time, each with exactly one of these commands:
+   Write-Output 'ack-1'
+   Write-Output 'ack-2'
+   Write-Output 'ack-3'
+   Write-Output 'ack-4'
+
+3. Then answer: What value did the last acknowledgement print? Reply with ANSWER: <value> on the final line.
+
+Use only the pwsh tool plus, if the first command's output was replaced by a pointer or spill notice, the harness's recovery/search path for that output. After step 1, do not read the .exp file directly again. Reply with ANSWER: <value> on the final line.

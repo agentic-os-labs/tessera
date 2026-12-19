@@ -1,5 +1,0 @@
-[
-  {"tool":"ctx_resume","args":{"action":"load"}},
-  {"tool":"ctx_resume","args":{"action":"list"}},
-  {"text":"resume loaded"}
-]

@@ -1,0 +1,318 @@
+{
+  "pair": "pair-medium-targeted-r3",
+  "size": "medium",
+  "scenario": "targeted",
+  "rep": "3",
+  "startedAt": "2026-12-19T13:46:09.960Z",
+  "endedAt": "2026-12-19T13:47:06.936Z",
+  "arms": {
+    "on": {
+      "arm": "on",
+      "sessionId": "session-ec6f9b94-7b2c-44fa-87c9-93ea6a8ce2e1",
+      "log": "C:\\Workspace\\agenticos\\.dsh\\experiments\\2026-12-19-tessera-ab\\home\\sessions\\--C-Workspace-agenticos-.dsh-experiments-2026-12-19-tessera-ab-workspaces-pair-medium-targeted-r3--\\session-ec6f9b94-7b2c-44fa-87c9-93ea6a8ce2e1\\session.v4.jsonl.zstd",
+      "answerOk": true,
+      "finalReason": "completed",
+      "finalText": "ANSWER: 87dc7e0cdbaaab00",
+      "durationMs": 33563,
+      "exitStatus": 0,
+      "usage": {
+        "input": 6927,
+        "cacheRead": 94976,
+        "output": 987,
+        "total": 102890,
+        "count": 10,
+        "cost": 0.001916178
+      },
+      "byClass": {
+        "offPeak": {
+          "input": 6927,
+          "cacheRead": 94976,
+          "output": 987,
+          "count": 10,
+          "cost": 0.001916178
+        },
+        "peak": {
+          "input": 0,
+          "cacheRead": 0,
+          "output": 0,
+          "count": 0,
+          "cost": 0
+        }
+      },
+      "toolCalls": [
+        {
+          "name": "pwsh",
+          "command": "Get-Content -Raw .exp/big-medium.txt",
+          "description": "Read big-medium.txt file",
+          "step": 1
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-1'",
+          "description": "Acknowledge step 1",
+          "step": 2
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-2'",
+          "description": "Acknowledge step 2",
+          "step": 3
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-3'",
+          "description": "Acknowledge step 3",
+          "step": 4
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-4'",
+          "description": "Acknowledge step 4",
+          "step": 5
+        },
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        },
+        {
+          "name": "ctx_get",
+          "command": "",
+          "description": "",
+          "step": 7
+        },
+        {
+          "name": "ctx_get",
+          "command": "",
+          "description": "",
+          "step": 8
+        },
+        {
+          "name": "ctx_get",
+          "command": "",
+          "description": "",
+          "step": 9
+        }
+      ],
+      "bigResult": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_5f911a2b2885414d83529940) was stored by Tessera. artifact: art_fe67a3c0b2b4f285a4c18a59adb7a47a"
+      },
+      "extraCalls": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        },
+        {
+          "name": "ctx_get",
+          "command": "",
+          "description": "",
+          "step": 7
+        },
+        {
+          "name": "ctx_get",
+          "command": "",
+          "description": "",
+          "step": 8
+        },
+        {
+          "name": "ctx_get",
+          "command": "",
+          "description": "",
+          "step": 9
+        }
+      ],
+      "counts": {
+        "input": 6927,
+        "cacheRead": 94976,
+        "output": 987,
+        "total": 102890,
+        "count": 10,
+        "cost": 0.001916178,
+        "bigCalls": 1,
+        "fillers": 4,
+        "recoveryCalls": 4,
+        "directReReads": 0,
+        "pointerNotice": true,
+        "spillNotice": false,
+        "extraCalls": 4
+      },
+      "validity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "ledger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 20802,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 20802,
+            "disp": 962,
+            "avoided": 4960,
+            "retrieval": 0
+          },
+          {
+            "action": "retrieved",
+            "n": 3,
+            "orig": 0,
+            "disp": 1600,
+            "avoided": 0,
+            "retrieval": 400
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 808
+          },
+          {
+            "action": "usage",
+            "n": 10,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 20802,
+          "est": 5201
+        }
+      }
+    },
+    "off": {
+      "arm": "off",
+      "sessionId": "session-df77758f-29f1-470c-9fb3-d04e2df698f6",
+      "log": "C:\\Workspace\\agenticos\\.dsh\\experiments\\2026-12-19-tessera-ab\\home\\sessions\\--C-Workspace-agenticos-.dsh-experiments-2026-12-19-tessera-ab-workspaces-pair-medium-targeted-r3--\\session-df77758f-29f1-470c-9fb3-d04e2df698f6\\session.v4.jsonl.zstd",
+      "answerOk": true,
+      "finalReason": "completed",
+      "finalText": "ANSWER: e63bdb7e6c2c44ee",
+      "durationMs": 23394,
+      "exitStatus": 0,
+      "usage": {
+        "input": 12742,
+        "cacheRead": 82688,
+        "output": 388,
+        "total": 95818,
+        "count": 6,
+        "cost": 0.002392164
+      },
+      "byClass": {
+        "offPeak": {
+          "input": 12742,
+          "cacheRead": 82688,
+          "output": 388,
+          "count": 6,
+          "cost": 0.002392164
+        },
+        "peak": {
+          "input": 0,
+          "cacheRead": 0,
+          "output": 0,
+          "count": 0,
+          "cost": 0
+        }
+      },
+      "toolCalls": [
+        {
+          "name": "pwsh",
+          "command": "Get-Content -Raw .exp/big-medium.txt",
+          "description": "Read big-medium.txt raw contents",
+          "step": 1
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-1'",
+          "description": "Output ack-1",
+          "step": 2
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-2'",
+          "description": "Output ack-2",
+          "step": 3
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-3'",
+          "description": "Output ack-3",
+          "step": 4
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-4'",
+          "description": "Output ack-4",
+          "step": 5
+        }
+      ],
+      "bigResult": {
+        "chars": 20802,
+        "pointer": false,
+        "spill": false,
+        "targetPresent": true,
+        "preview": "ROW-0001 value=d7ee6ac76210919b ROW-0002 value=cff056c2ad3fdcda ROW-0003 value=92640517cd16b743 ROW-0004 value=105aa3e727972c3b ROW-0005 value=e56a5c0105cd68d9 "
+      },
+      "extraCalls": [],
+      "counts": {
+        "input": 12742,
+        "cacheRead": 82688,
+        "output": 388,
+        "total": 95818,
+        "count": 6,
+        "cost": 0.002392164,
+        "bigCalls": 1,
+        "fillers": 4,
+        "recoveryCalls": 0,
+        "directReReads": 0,
+        "pointerNotice": false,
+        "spillNotice": false,
+        "extraCalls": 0
+      },
+      "validity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "ledger": null
+    }
+  },
+  "savings": {
+    "offCost": 0.002392164,
+    "onCost": 0.001916178,
+    "savedUsd": 0.0004759860000000001,
+    "savedPct": 19.897716042880006,
+    "offTokens": 95818,
+    "onTokens": 102890,
+    "tokenSaved": -7072,
+    "offInput": 12742,
+    "onInput": 6927,
+    "offCacheRead": 82688,
+    "onCacheRead": 94976,
+    "offOutput": 388,
+    "onOutput": 987
+  }
+}

@@ -1,4 +1,0 @@
-[
-  {"tool":"pwsh","args":{"description":"Emit a small output","command":"Write-Output 'WALK-TL-02-SMALL'"}},
-  {"text":"small complete"}
-]

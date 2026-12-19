@@ -1,0 +1,1950 @@
+{
+  "generatedAt": "2026-12-19T13:58:33.780Z",
+  "allValid": true,
+  "totalPairs": 16,
+  "totalRuns": 32,
+  "totalOffCost": 0.06817271999999999,
+  "totalOnCost": 0.026078903999999993,
+  "totalSaved": 0.042093816,
+  "totalSavedPct": 61.74583616437778,
+  "excludedPilotPairs": [
+    "pair-large-targeted-r1"
+  ],
+  "rows": [
+    {
+      "cell": "medium-noretrieval",
+      "pair": "pair-medium-noretrieval-r1",
+      "rep": "1",
+      "order": "off->on",
+      "offCost": 0.0033675599999999995,
+      "onCost": 0.0029539080000000003,
+      "savedUsd": 0.00041365199999999916,
+      "savedPct": 12.28343370274024,
+      "offTokens": 95308,
+      "onTokens": 51424,
+      "tokenSaved": 43884,
+      "offInput": 19404,
+      "onInput": 17510,
+      "offCacheRead": 75520,
+      "onCacheRead": 33536,
+      "offOutput": 384,
+      "onOutput": 378,
+      "offBig": {
+        "chars": 20802,
+        "pointer": false,
+        "spill": false,
+        "targetPresent": true,
+        "preview": "ROW-0001 value=cd83efdc6c403349 ROW-0002 value=aea8cf19b1f510b8 ROW-0003 value=6b9f2d3f608f32f4 ROW-0004 value=135a15a0bf990683 ROW-0005 value=a7e1359d6ac7bb79 "
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_1c6dce26640845e9a3fb2bcc) was stored by Tessera. artifact: art_5b389be58ef9e9aa3a258ac979fd4d57"
+      },
+      "offExtra": [],
+      "onExtra": [],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 5,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 20802,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 20802,
+            "disp": 962,
+            "avoided": 4960,
+            "retrieval": 0
+          },
+          {
+            "action": "usage",
+            "n": 6,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 20802,
+          "est": 5201
+        }
+      }
+    },
+    {
+      "cell": "medium-noretrieval",
+      "pair": "pair-medium-noretrieval-r2",
+      "rep": "2",
+      "order": "off->on",
+      "offCost": 0.00351057,
+      "onCost": 0.001985616,
+      "savedUsd": 0.0015249540000000002,
+      "savedPct": 43.43892872097694,
+      "offTokens": 95097,
+      "onTokens": 52200,
+      "tokenSaved": 42897,
+      "offInput": 20503,
+      "onInput": 10168,
+      "offCacheRead": 74240,
+      "onCacheRead": 41472,
+      "offOutput": 354,
+      "onOutput": 560,
+      "offBig": {
+        "chars": 20802,
+        "pointer": false,
+        "spill": false,
+        "targetPresent": true,
+        "preview": "ROW-0001 value=4edffdaf177257ef ROW-0002 value=eeb882cd7ed2ff2d ROW-0003 value=7229fbe5cda1c017 ROW-0004 value=5547467decd4bb8b ROW-0005 value=0d100e1409031e28 "
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_8fa0514a076b4510811f0254) was stored by Tessera. artifact: art_ddcc44658947491b0b2e42076af94a93"
+      },
+      "offExtra": [],
+      "onExtra": [],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 5,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 20802,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 20802,
+            "disp": 962,
+            "avoided": 4960,
+            "retrieval": 0
+          },
+          {
+            "action": "usage",
+            "n": 6,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 20802,
+          "est": 5201
+        }
+      }
+    },
+    {
+      "cell": "medium-noretrieval",
+      "pair": "pair-medium-noretrieval-r3",
+      "rep": "3",
+      "order": "on->off",
+      "offCost": 0.0024104279999999996,
+      "onCost": 0.0006563879999999999,
+      "savedUsd": 0.0017540399999999997,
+      "savedPct": 72.76881947936216,
+      "offTokens": 95402,
+      "onTokens": 51283,
+      "tokenSaved": 44119,
+      "offInput": 12826,
+      "onInput": 2050,
+      "offCacheRead": 82176,
+      "onCacheRead": 48896,
+      "offOutput": 400,
+      "onOutput": 337,
+      "offBig": {
+        "chars": 20802,
+        "pointer": false,
+        "spill": false,
+        "targetPresent": true,
+        "preview": "ROW-0001 value=a8a51b8e9a5664b8 ROW-0002 value=e0d7852fa17827dc ROW-0003 value=49e09651b99bd3d8 ROW-0004 value=ed01b1ad72aff9b9 ROW-0005 value=8b82b1fa350eb926 "
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_568b86c9496b44279bf4c2ff) was stored by Tessera. artifact: art_3c481c7718fd1d5dbf2f9baad7c186b9"
+      },
+      "offExtra": [],
+      "onExtra": [],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 5,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 20802,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 20802,
+            "disp": 962,
+            "avoided": 4960,
+            "retrieval": 0
+          },
+          {
+            "action": "usage",
+            "n": 6,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 20802,
+          "est": 5201
+        }
+      }
+    },
+    {
+      "cell": "medium-noretrieval",
+      "pair": "pair-medium-noretrieval-r4",
+      "rep": "4",
+      "order": "on->off",
+      "offCost": 0.003277314000000001,
+      "onCost": 0.0007587240000000001,
+      "savedUsd": 0.0025185900000000007,
+      "savedPct": 76.84921249535442,
+      "offTokens": 95480,
+      "onTokens": 51999,
+      "tokenSaved": 43481,
+      "offInput": 18815,
+      "onInput": 2098,
+      "offCacheRead": 76288,
+      "onCacheRead": 49408,
+      "offOutput": 377,
+      "onOutput": 493,
+      "offBig": {
+        "chars": 20802,
+        "pointer": false,
+        "spill": false,
+        "targetPresent": true,
+        "preview": "ROW-0001 value=1bc7fc91b64d4bab ROW-0002 value=cdf16b769c350270 ROW-0003 value=a9f91adde617f154 ROW-0004 value=78823289d5c6dfcb ROW-0005 value=a7eedcbcf5871a7b "
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_c98eab2b35cf4f32b72d45f1) was stored by Tessera. artifact: art_33f094058bca0c3fd654c477938d8a87"
+      },
+      "offExtra": [],
+      "onExtra": [],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 5,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 20802,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 20802,
+            "disp": 962,
+            "avoided": 4960,
+            "retrieval": 0
+          },
+          {
+            "action": "usage",
+            "n": 6,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 20802,
+          "est": 5201
+        }
+      }
+    },
+    {
+      "cell": "medium-targeted",
+      "pair": "pair-medium-targeted-r1",
+      "rep": "1",
+      "order": "off->on",
+      "offCost": 0.0032902319999999997,
+      "onCost": 0.002406,
+      "savedUsd": 0.0008842319999999996,
+      "savedPct": 26.874457485064873,
+      "offTokens": 95616,
+      "onTokens": 63759,
+      "tokenSaved": 31857,
+      "offInput": 18628,
+      "onInput": 11740,
+      "offCacheRead": 76544,
+      "onCacheRead": 51200,
+      "offOutput": 444,
+      "onOutput": 819,
+      "offBig": {
+        "chars": 20802,
+        "pointer": false,
+        "spill": false,
+        "targetPresent": true,
+        "preview": "ROW-0001 value=7b68854b80bf28d7 ROW-0002 value=726c04e1bde3c134 ROW-0003 value=7abf56790606b03a ROW-0004 value=61bc15c2986b507f ROW-0005 value=66a44fedc11c6b7d "
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_28e3acb84b454ae79aa9f98f) was stored by Tessera. artifact: art_214508635f02728044e1888fb13d2d21"
+      },
+      "offExtra": [],
+      "onExtra": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 6,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 20802,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 20802,
+            "disp": 962,
+            "avoided": 4960,
+            "retrieval": 0
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 408
+          },
+          {
+            "action": "usage",
+            "n": 7,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 20802,
+          "est": 5201
+        }
+      }
+    },
+    {
+      "cell": "medium-targeted",
+      "pair": "pair-medium-targeted-r2",
+      "rep": "2",
+      "order": "off->on",
+      "offCost": 0.0033555959999999998,
+      "onCost": 0.0022470240000000002,
+      "savedUsd": 0.0011085719999999995,
+      "savedPct": 33.03651571881715,
+      "offTokens": 95556,
+      "onTokens": 61774,
+      "tokenSaved": 33782,
+      "offInput": 19082,
+      "onInput": 11824,
+      "offCacheRead": 76032,
+      "onCacheRead": 49408,
+      "offOutput": 442,
+      "onOutput": 542,
+      "offBig": {
+        "chars": 20802,
+        "pointer": false,
+        "spill": false,
+        "targetPresent": true,
+        "preview": "ROW-0001 value=b44085202b389aee ROW-0002 value=4ebfbd35524fbc28 ROW-0003 value=a2cbedfcf446aa6c ROW-0004 value=00ba1f6073c9dcac ROW-0005 value=7d8fde3c8eec6690 "
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_eeeecb3b51c3476bb6d415d1) was stored by Tessera. artifact: art_bd741f72309b16abdd7f95ceddf9d956"
+      },
+      "offExtra": [],
+      "onExtra": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 6,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 20802,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 20802,
+            "disp": 962,
+            "avoided": 4960,
+            "retrieval": 0
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 255
+          },
+          {
+            "action": "usage",
+            "n": 7,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 20802,
+          "est": 5201
+        }
+      }
+    },
+    {
+      "cell": "medium-targeted",
+      "pair": "pair-medium-targeted-r3",
+      "rep": "3",
+      "order": "on->off",
+      "offCost": 0.002392164,
+      "onCost": 0.001916178,
+      "savedUsd": 0.0004759860000000001,
+      "savedPct": 19.897716042880006,
+      "offTokens": 95818,
+      "onTokens": 102890,
+      "tokenSaved": -7072,
+      "offInput": 12742,
+      "onInput": 6927,
+      "offCacheRead": 82688,
+      "onCacheRead": 94976,
+      "offOutput": 388,
+      "onOutput": 987,
+      "offBig": {
+        "chars": 20802,
+        "pointer": false,
+        "spill": false,
+        "targetPresent": true,
+        "preview": "ROW-0001 value=d7ee6ac76210919b ROW-0002 value=cff056c2ad3fdcda ROW-0003 value=92640517cd16b743 ROW-0004 value=105aa3e727972c3b ROW-0005 value=e56a5c0105cd68d9 "
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_5f911a2b2885414d83529940) was stored by Tessera. artifact: art_fe67a3c0b2b4f285a4c18a59adb7a47a"
+      },
+      "offExtra": [],
+      "onExtra": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        },
+        {
+          "name": "ctx_get",
+          "command": "",
+          "description": "",
+          "step": 7
+        },
+        {
+          "name": "ctx_get",
+          "command": "",
+          "description": "",
+          "step": 8
+        },
+        {
+          "name": "ctx_get",
+          "command": "",
+          "description": "",
+          "step": 9
+        }
+      ],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 9,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 20802,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 20802,
+            "disp": 962,
+            "avoided": 4960,
+            "retrieval": 0
+          },
+          {
+            "action": "retrieved",
+            "n": 3,
+            "orig": 0,
+            "disp": 1600,
+            "avoided": 0,
+            "retrieval": 400
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 808
+          },
+          {
+            "action": "usage",
+            "n": 10,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 20802,
+          "est": 5201
+        }
+      }
+    },
+    {
+      "cell": "medium-targeted",
+      "pair": "pair-medium-targeted-r4",
+      "rep": "4",
+      "order": "on->off",
+      "offCost": 0.003263364,
+      "onCost": 0.0011534040000000002,
+      "savedUsd": 0.0021099599999999997,
+      "savedPct": 64.65598076095709,
+      "offTokens": 95381,
+      "onTokens": 62847,
+      "tokenSaved": 32534,
+      "offInput": 18714,
+      "onInput": 3798,
+      "offCacheRead": 76288,
+      "onCacheRead": 58368,
+      "offOutput": 379,
+      "onOutput": 681,
+      "offBig": {
+        "chars": 20802,
+        "pointer": false,
+        "spill": false,
+        "targetPresent": true,
+        "preview": "ROW-0001 value=4b7f55ed0bd653fd ROW-0002 value=05e2d567d105d971 ROW-0003 value=ca50e7267e8628d8 ROW-0004 value=57834bd12f76188b ROW-0005 value=65353204377844c7 "
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_c02f855603f44992a11ec012) was stored by Tessera. artifact: art_4f403f9cfa31c52b3f0124694d152aa9"
+      },
+      "offExtra": [],
+      "onExtra": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 6,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 20802,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 20802,
+            "disp": 962,
+            "avoided": 4960,
+            "retrieval": 0
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 505
+          },
+          {
+            "action": "usage",
+            "n": 7,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 20802,
+          "est": 5201
+        }
+      }
+    },
+    {
+      "cell": "large-noretrieval",
+      "pair": "pair-large-noretrieval-r1",
+      "rep": "1",
+      "order": "off->on",
+      "offCost": 0.005755218,
+      "onCost": 0.002783148,
+      "savedUsd": 0.0029720700000000003,
+      "savedPct": 51.64131054635984,
+      "offTokens": 169233,
+      "onTokens": 51522,
+      "tokenSaved": 117711,
+      "offInput": 34211,
+      "onInput": 16322,
+      "offCacheRead": 134656,
+      "onCacheRead": 34816,
+      "offOutput": 366,
+      "onOutput": 384,
+      "offBig": {
+        "chars": 49931,
+        "pointer": false,
+        "spill": true,
+        "targetPresent": true,
+        "preview": "W-0601 value=85aef831189c0eac ROW-0602 value=b37d0b35afd7c6ff ROW-0603 value=d9a04eb246a3898b ROW-0604 value=34274dd6502b52ee ROW-0605 value=a996f3ad7b655b74 RO"
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_df824c44199c4eaaa6215375) was stored by Tessera. artifact: art_d53b4bef54f7b1123adf4c07a903a3da"
+      },
+      "offExtra": [],
+      "onExtra": [],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 5,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 64140,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 64140,
+            "disp": 962,
+            "avoided": 15795,
+            "retrieval": 0
+          },
+          {
+            "action": "usage",
+            "n": 6,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 64140,
+          "est": 16035
+        }
+      }
+    },
+    {
+      "cell": "large-noretrieval",
+      "pair": "pair-large-noretrieval-r2",
+      "rep": "2",
+      "order": "off->on",
+      "offCost": 0.004758503999999999,
+      "onCost": 0.0007002239999999999,
+      "savedUsd": 0.004058279999999999,
+      "savedPct": 85.28478698347212,
+      "offTokens": 169242,
+      "onTokens": 51753,
+      "tokenSaved": 117489,
+      "offInput": 27268,
+      "onInput": 1900,
+      "offCacheRead": 141568,
+      "onCacheRead": 49408,
+      "offOutput": 406,
+      "onOutput": 445,
+      "offBig": {
+        "chars": 49931,
+        "pointer": false,
+        "spill": true,
+        "targetPresent": false,
+        "preview": "W-0601 value=82f362828f5e5030 ROW-0602 value=59e0f6e49b8d393d ROW-0603 value=e969235adb38e0f5 ROW-0604 value=f6b41c14ee316525 ROW-0605 value=e4b039dfb4d2db90 RO"
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_a9060a88dafa4319879d6ee6) was stored by Tessera. artifact: art_fa546f1ece38abaafda509690af67686"
+      },
+      "offExtra": [],
+      "onExtra": [],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 5,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 64140,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 64140,
+            "disp": 962,
+            "avoided": 15795,
+            "retrieval": 0
+          },
+          {
+            "action": "usage",
+            "n": 6,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 64140,
+          "est": 16035
+        }
+      }
+    },
+    {
+      "cell": "large-noretrieval",
+      "pair": "pair-large-noretrieval-r3",
+      "rep": "3",
+      "order": "on->off",
+      "offCost": 0.004698072,
+      "onCost": 0.00076527,
+      "savedUsd": 0.003932802,
+      "savedPct": 83.71097760953855,
+      "offTokens": 169180,
+      "onTokens": 51512,
+      "tokenSaved": 117668,
+      "offInput": 26980,
+      "onInput": 2453,
+      "offCacheRead": 141824,
+      "onCacheRead": 48640,
+      "offOutput": 376,
+      "onOutput": 419,
+      "offBig": {
+        "chars": 49931,
+        "pointer": false,
+        "spill": true,
+        "targetPresent": false,
+        "preview": "W-0601 value=e7642cef34d8006f ROW-0602 value=cdca6490e862932d ROW-0603 value=a55cdda024b87099 ROW-0604 value=6658edf88ed587ee ROW-0605 value=8edb8a1634274982 RO"
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_452d3206593a4e3b9127d152) was stored by Tessera. artifact: art_5f331bac1b88ddd0ae093144d86d1ac4"
+      },
+      "offExtra": [],
+      "onExtra": [],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 5,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 64140,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 64140,
+            "disp": 962,
+            "avoided": 15795,
+            "retrieval": 0
+          },
+          {
+            "action": "usage",
+            "n": 6,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 64140,
+          "est": 16035
+        }
+      }
+    },
+    {
+      "cell": "large-noretrieval",
+      "pair": "pair-large-noretrieval-r4",
+      "rep": "4",
+      "order": "on->off",
+      "offCost": 0.004878168,
+      "onCost": 0.000670338,
+      "savedUsd": 0.004207829999999999,
+      "savedPct": 86.25840684453671,
+      "offTokens": 169367,
+      "onTokens": 51328,
+      "tokenSaved": 118039,
+      "offInput": 27848,
+      "onInput": 2079,
+      "offCacheRead": 141056,
+      "onCacheRead": 48896,
+      "offOutput": 463,
+      "onOutput": 353,
+      "offBig": {
+        "chars": 49931,
+        "pointer": false,
+        "spill": true,
+        "targetPresent": false,
+        "preview": "W-0601 value=e97ad7bfe07022db ROW-0602 value=88990438f276a696 ROW-0603 value=bf0fbfc41fd6e624 ROW-0604 value=dd9507423da27bce ROW-0605 value=4cf3c24490ac3404 RO"
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_32f740e75a8543b3870adcae) was stored by Tessera. artifact: art_f20b6b4858ded0f9cf4ad17e224e9236"
+      },
+      "offExtra": [],
+      "onExtra": [],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 5,
+      "onToolCalls": 5,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 64140,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 64140,
+            "disp": 962,
+            "avoided": 15795,
+            "retrieval": 0
+          },
+          {
+            "action": "usage",
+            "n": 6,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 64140,
+          "est": 16035
+        }
+      }
+    },
+    {
+      "cell": "large-targeted",
+      "pair": "pair-large-targeted-r1b",
+      "rep": "1b",
+      "order": "off->on",
+      "offCost": 0.006064811999999999,
+      "onCost": 0.002349378,
+      "savedUsd": 0.0037154339999999992,
+      "savedPct": 61.26214629571369,
+      "offTokens": 203635,
+      "onTokens": 62954,
+      "tokenSaved": 140681,
+      "offInput": 34222,
+      "onInput": 12151,
+      "offCacheRead": 168704,
+      "onCacheRead": 50176,
+      "offOutput": 709,
+      "onOutput": 627,
+      "offBig": {
+        "chars": 49931,
+        "pointer": false,
+        "spill": true,
+        "targetPresent": false,
+        "preview": "W-0601 value=08e023264bd9240b ROW-0602 value=b5c82b2b184cbbd5 ROW-0603 value=cda89caa3617bf59 ROW-0604 value=97257d5999d844ae ROW-0605 value=f7715a6a095030c8 RO"
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_002d95750f5744de8f0d979d) was stored by Tessera. artifact: art_38f272c33ab65101ac3bc105369446d0"
+      },
+      "offExtra": [
+        {
+          "name": "grep",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "onExtra": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 6,
+      "onToolCalls": 6,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 64140,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 64140,
+            "disp": 962,
+            "avoided": 15795,
+            "retrieval": 0
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 505
+          },
+          {
+            "action": "usage",
+            "n": 7,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 64140,
+          "est": 16035
+        }
+      }
+    },
+    {
+      "cell": "large-targeted",
+      "pair": "pair-large-targeted-r2",
+      "rep": "2",
+      "order": "off->on",
+      "offCost": 0.006060162,
+      "onCost": 0.002395146,
+      "savedUsd": 0.003665016,
+      "savedPct": 60.47719516408967,
+      "offTokens": 203388,
+      "onTokens": 63648,
+      "tokenSaved": 139740,
+      "offInput": 33903,
+      "onInput": 12635,
+      "offCacheRead": 168704,
+      "onCacheRead": 50432,
+      "offOutput": 781,
+      "onOutput": 581,
+      "offBig": {
+        "chars": 49931,
+        "pointer": false,
+        "spill": true,
+        "targetPresent": false,
+        "preview": "W-0601 value=92712004994afdc3 ROW-0602 value=907033254f7ab2ef ROW-0603 value=ab9df072a2728f4b ROW-0604 value=ebfafdc157239987 ROW-0605 value=ea964b824c364bf9 RO"
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_0bd77c07028a498b8093c777) was stored by Tessera. artifact: art_7543d014c1fc84bbc90eebb332552da8"
+      },
+      "offExtra": [
+        {
+          "name": "grep",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "onExtra": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 6,
+      "onToolCalls": 6,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 64140,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 64140,
+            "disp": 962,
+            "avoided": 15795,
+            "retrieval": 0
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 808
+          },
+          {
+            "action": "usage",
+            "n": 7,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 64140,
+          "est": 16035
+        }
+      }
+    },
+    {
+      "cell": "large-targeted",
+      "pair": "pair-large-targeted-r3",
+      "rep": "3",
+      "order": "on->off",
+      "offCost": 0.005997161999999999,
+      "onCost": 0.001133304,
+      "savedUsd": 0.004863857999999999,
+      "savedPct": 81.10266155891736,
+      "offTokens": 203349,
+      "onTokens": 62923,
+      "tokenSaved": 140426,
+      "offInput": 33991,
+      "onInput": 3944,
+      "offCacheRead": 168704,
+      "onCacheRead": 58368,
+      "offOutput": 654,
+      "onOutput": 611,
+      "offBig": {
+        "chars": 49931,
+        "pointer": false,
+        "spill": true,
+        "targetPresent": false,
+        "preview": "W-0601 value=3ea111fecabca4e0 ROW-0602 value=83b4ca529f0bfb87 ROW-0603 value=ed015c37cd27e157 ROW-0604 value=e71a237500057ba4 ROW-0605 value=a8e90f4e7908dbb7 RO"
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_cc91bf5814e344e9a729e5e7) was stored by Tessera. artifact: art_945ba29085510156a7217468a4d23edb"
+      },
+      "offExtra": [
+        {
+          "name": "grep",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "onExtra": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 6,
+      "onToolCalls": 6,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 64140,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 64140,
+            "disp": 962,
+            "avoided": 15795,
+            "retrieval": 0
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 630
+          },
+          {
+            "action": "usage",
+            "n": 7,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 64140,
+          "est": 16035
+        }
+      }
+    },
+    {
+      "cell": "large-targeted",
+      "pair": "pair-large-targeted-r4",
+      "rep": "4",
+      "order": "on->off",
+      "offCost": 0.005093394,
+      "onCost": 0.001204854,
+      "savedUsd": 0.0038885400000000002,
+      "savedPct": 76.34477128610118,
+      "offTokens": 203261,
+      "onTokens": 63367,
+      "tokenSaved": 139894,
+      "offInput": 27731,
+      "onInput": 4377,
+      "offCacheRead": 174848,
+      "onCacheRead": 58368,
+      "offOutput": 682,
+      "onOutput": 622,
+      "offBig": {
+        "chars": 49931,
+        "pointer": false,
+        "spill": true,
+        "targetPresent": false,
+        "preview": "W-0601 value=a1ca5dd62b85c9f8 ROW-0602 value=7f1d3e8960aadee4 ROW-0603 value=acaa0475b5893f37 ROW-0604 value=65ba2ea8ca7508f8 ROW-0605 value=0cb3eb3288fb7bfe RO"
+      },
+      "onBig": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_15955e45ecf1471b9473d76a) was stored by Tessera. artifact: art_3c6e0345b2482c1c14dc588ae5f92735"
+      },
+      "offExtra": [
+        {
+          "name": "grep",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "onExtra": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "offValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "onValidity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "offToolCalls": 6,
+      "onToolCalls": 6,
+      "offLedger": null,
+      "onLedger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 64140,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 64140,
+            "disp": 962,
+            "avoided": 15795,
+            "retrieval": 0
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 882
+          },
+          {
+            "action": "usage",
+            "n": 7,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 64140,
+          "est": 16035
+        }
+      }
+    }
+  ],
+  "aggregate": [
+    {
+      "cell": "medium-noretrieval",
+      "n": 4,
+      "offCostMean": 0.0031414679999999997,
+      "onCostMean": 0.001588659,
+      "savedUsdMean": 0.001552809,
+      "savedPctMean": 51.33509859960844,
+      "offTokensMean": 95321.75,
+      "onTokensMean": 51726.5,
+      "tokenSavedMean": 43595.25,
+      "offInputMean": 17887,
+      "onInputMean": 7956.5,
+      "offCacheMean": 77056,
+      "onCacheMean": 43328,
+      "offOutMean": 378.75,
+      "onOutMean": 442,
+      "forward": [
+        {
+          "pair": "pair-medium-noretrieval-r1",
+          "savedUsd": 0.00041365199999999916,
+          "savedPct": 12.28343370274024
+        },
+        {
+          "pair": "pair-medium-noretrieval-r2",
+          "savedUsd": 0.0015249540000000002,
+          "savedPct": 43.43892872097694
+        }
+      ],
+      "reverse": [
+        {
+          "pair": "pair-medium-noretrieval-r3",
+          "savedUsd": 0.0017540399999999997,
+          "savedPct": 72.76881947936216
+        },
+        {
+          "pair": "pair-medium-noretrieval-r4",
+          "savedUsd": 0.0025185900000000007,
+          "savedPct": 76.84921249535442
+        }
+      ],
+      "forwardUsdMean": 0.0009693029999999997,
+      "reverseUsdMean": 0.002136315,
+      "offBigChars": [
+        20802,
+        20802,
+        20802,
+        20802
+      ],
+      "onPointer": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "offSpill": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "offTargetPresent": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "onTargetPresent": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "onExtra": [
+        [],
+        [],
+        [],
+        []
+      ],
+      "offExtra": [
+        [],
+        [],
+        [],
+        []
+      ]
+    },
+    {
+      "cell": "medium-targeted",
+      "n": 4,
+      "offCostMean": 0.003075339,
+      "onCostMean": 0.0019306515000000002,
+      "savedUsdMean": 0.0011446874999999999,
+      "savedPctMean": 36.11616750192978,
+      "offTokensMean": 95592.75,
+      "onTokensMean": 72817.5,
+      "tokenSavedMean": 22775.25,
+      "offInputMean": 17291.5,
+      "onInputMean": 8572.25,
+      "offCacheMean": 77888,
+      "onCacheMean": 63488,
+      "offOutMean": 413.25,
+      "onOutMean": 757.25,
+      "forward": [
+        {
+          "pair": "pair-medium-targeted-r1",
+          "savedUsd": 0.0008842319999999996,
+          "savedPct": 26.874457485064873
+        },
+        {
+          "pair": "pair-medium-targeted-r2",
+          "savedUsd": 0.0011085719999999995,
+          "savedPct": 33.03651571881715
+        }
+      ],
+      "reverse": [
+        {
+          "pair": "pair-medium-targeted-r3",
+          "savedUsd": 0.0004759860000000001,
+          "savedPct": 19.897716042880006
+        },
+        {
+          "pair": "pair-medium-targeted-r4",
+          "savedUsd": 0.0021099599999999997,
+          "savedPct": 64.65598076095709
+        }
+      ],
+      "forwardUsdMean": 0.0009964019999999995,
+      "reverseUsdMean": 0.0012929729999999998,
+      "offBigChars": [
+        20802,
+        20802,
+        20802,
+        20802
+      ],
+      "onPointer": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "offSpill": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "offTargetPresent": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "onTargetPresent": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "onExtra": [
+        [
+          "ctx_search"
+        ],
+        [
+          "ctx_search"
+        ],
+        [
+          "ctx_search",
+          "ctx_get",
+          "ctx_get",
+          "ctx_get"
+        ],
+        [
+          "ctx_search"
+        ]
+      ],
+      "offExtra": [
+        [],
+        [],
+        [],
+        []
+      ]
+    },
+    {
+      "cell": "large-noretrieval",
+      "n": 4,
+      "offCostMean": 0.0050224905,
+      "onCostMean": 0.0012297450000000002,
+      "savedUsdMean": 0.0037927455,
+      "savedPctMean": 76.7238704959768,
+      "offTokensMean": 169255.5,
+      "onTokensMean": 51528.75,
+      "tokenSavedMean": 117726.75,
+      "offInputMean": 29076.75,
+      "onInputMean": 5688.5,
+      "offCacheMean": 139776,
+      "onCacheMean": 45440,
+      "offOutMean": 402.75,
+      "onOutMean": 400.25,
+      "forward": [
+        {
+          "pair": "pair-large-noretrieval-r1",
+          "savedUsd": 0.0029720700000000003,
+          "savedPct": 51.64131054635984
+        },
+        {
+          "pair": "pair-large-noretrieval-r2",
+          "savedUsd": 0.004058279999999999,
+          "savedPct": 85.28478698347212
+        }
+      ],
+      "reverse": [
+        {
+          "pair": "pair-large-noretrieval-r3",
+          "savedUsd": 0.003932802,
+          "savedPct": 83.71097760953855
+        },
+        {
+          "pair": "pair-large-noretrieval-r4",
+          "savedUsd": 0.004207829999999999,
+          "savedPct": 86.25840684453671
+        }
+      ],
+      "forwardUsdMean": 0.0035151749999999997,
+      "reverseUsdMean": 0.004070315999999999,
+      "offBigChars": [
+        49931,
+        49931,
+        49931,
+        49931
+      ],
+      "onPointer": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "offSpill": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "offTargetPresent": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "onTargetPresent": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "onExtra": [
+        [],
+        [],
+        [],
+        []
+      ],
+      "offExtra": [
+        [],
+        [],
+        [],
+        []
+      ]
+    },
+    {
+      "cell": "large-targeted",
+      "n": 4,
+      "offCostMean": 0.0058038824999999995,
+      "onCostMean": 0.0017706705,
+      "savedUsdMean": 0.0040332119999999996,
+      "savedPctMean": 69.79669357620548,
+      "offTokensMean": 203408.25,
+      "onTokensMean": 63223,
+      "tokenSavedMean": 140185.25,
+      "offInputMean": 32461.75,
+      "onInputMean": 8276.75,
+      "offCacheMean": 170240,
+      "onCacheMean": 54336,
+      "offOutMean": 706.5,
+      "onOutMean": 610.25,
+      "forward": [
+        {
+          "pair": "pair-large-targeted-r1b",
+          "savedUsd": 0.0037154339999999992,
+          "savedPct": 61.26214629571369
+        },
+        {
+          "pair": "pair-large-targeted-r2",
+          "savedUsd": 0.003665016,
+          "savedPct": 60.47719516408967
+        }
+      ],
+      "reverse": [
+        {
+          "pair": "pair-large-targeted-r3",
+          "savedUsd": 0.004863857999999999,
+          "savedPct": 81.10266155891736
+        },
+        {
+          "pair": "pair-large-targeted-r4",
+          "savedUsd": 0.0038885400000000002,
+          "savedPct": 76.34477128610118
+        }
+      ],
+      "forwardUsdMean": 0.0036902249999999997,
+      "reverseUsdMean": 0.004376198999999999,
+      "offBigChars": [
+        49931,
+        49931,
+        49931,
+        49931
+      ],
+      "onPointer": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "offSpill": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "offTargetPresent": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "onTargetPresent": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "onExtra": [
+        [
+          "ctx_search"
+        ],
+        [
+          "ctx_search"
+        ],
+        [
+          "ctx_search"
+        ],
+        [
+          "ctx_search"
+        ]
+      ],
+      "offExtra": [
+        [
+          "grep"
+        ],
+        [
+          "grep"
+        ],
+        [
+          "grep"
+        ],
+        [
+          "grep"
+        ]
+      ]
+    }
+  ]
+}

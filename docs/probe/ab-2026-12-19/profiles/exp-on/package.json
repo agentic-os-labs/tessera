@@ -1,0 +1,16 @@
+{
+  "name": "dsh-profile-exp-on",
+  "private": true,
+  "dependencies": {
+    "@agenticos/tessera-dsh": "file:C:/Workspace/agenticos/.dsh/releases/agenticos-tessera-dsh-0.1.0.tgz"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-headless",
+        "@agenticos/tessera-dsh"
+      ]
+    }
+  }
+}

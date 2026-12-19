@@ -1,0 +1,287 @@
+{
+  "pair": "pair-large-targeted-r3",
+  "size": "large",
+  "scenario": "targeted",
+  "rep": "3",
+  "startedAt": "2026-12-19T13:48:16.915Z",
+  "endedAt": "2026-12-19T13:49:31.665Z",
+  "arms": {
+    "on": {
+      "arm": "on",
+      "sessionId": "session-a402e439-7d08-488e-954f-8779b2907780",
+      "log": "C:\\Workspace\\agenticos\\.dsh\\experiments\\2026-12-19-tessera-ab\\home\\sessions\\--C-Workspace-agenticos-.dsh-experiments-2026-12-19-tessera-ab-workspaces-pair-large-targeted-r3--\\session-a402e439-7d08-488e-954f-8779b2907780\\session.v4.jsonl.zstd",
+      "answerOk": true,
+      "finalReason": "completed",
+      "finalText": "ANSWER: 82e9234b95dcd3a3",
+      "durationMs": 36385,
+      "exitStatus": 0,
+      "usage": {
+        "input": 3944,
+        "cacheRead": 58368,
+        "output": 611,
+        "total": 62923,
+        "count": 7,
+        "cost": 0.001133304
+      },
+      "byClass": {
+        "offPeak": {
+          "input": 3944,
+          "cacheRead": 58368,
+          "output": 611,
+          "count": 7,
+          "cost": 0.001133304
+        },
+        "peak": {
+          "input": 0,
+          "cacheRead": 0,
+          "output": 0,
+          "count": 0,
+          "cost": 0
+        }
+      },
+      "toolCalls": [
+        {
+          "name": "pwsh",
+          "command": "Get-Content -Raw .exp/big-large.txt",
+          "description": "Read large experiment file",
+          "step": 1
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-1'",
+          "description": "Acknowledge step one",
+          "step": 2
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-2'",
+          "description": "Acknowledge step two",
+          "step": 3
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-3'",
+          "description": "Acknowledge step three",
+          "step": 4
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-4'",
+          "description": "Acknowledge step four",
+          "step": 5
+        },
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "bigResult": {
+        "chars": 960,
+        "pointer": true,
+        "spill": false,
+        "targetPresent": false,
+        "preview": "[Tessera artifact] The complete result of tool \"pwsh\" (call call_cc91bf5814e344e9a729e5e7) was stored by Tessera. artifact: art_945ba29085510156a7217468a4d23edb"
+      },
+      "extraCalls": [
+        {
+          "name": "ctx_search",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "counts": {
+        "input": 3944,
+        "cacheRead": 58368,
+        "output": 611,
+        "total": 62923,
+        "count": 7,
+        "cost": 0.001133304,
+        "bigCalls": 1,
+        "fillers": 4,
+        "recoveryCalls": 1,
+        "directReReads": 0,
+        "pointerNotice": true,
+        "spillNotice": false,
+        "extraCalls": 1
+      },
+      "validity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "ledger": {
+        "rows": [
+          {
+            "action": "captured",
+            "n": 1,
+            "orig": 64140,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          },
+          {
+            "action": "replaced",
+            "n": 1,
+            "orig": 64140,
+            "disp": 962,
+            "avoided": 15795,
+            "retrieval": 0
+          },
+          {
+            "action": "search",
+            "n": 1,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 630
+          },
+          {
+            "action": "usage",
+            "n": 7,
+            "orig": 0,
+            "disp": 0,
+            "avoided": 0,
+            "retrieval": 0
+          }
+        ],
+        "artifacts": {
+          "n": 1,
+          "bytes": 64140,
+          "est": 16035
+        }
+      }
+    },
+    "off": {
+      "arm": "off",
+      "sessionId": "session-890e6d3f-ace0-4059-b4df-ed80887a5b11",
+      "log": "C:\\Workspace\\agenticos\\.dsh\\experiments\\2026-12-19-tessera-ab\\home\\sessions\\--C-Workspace-agenticos-.dsh-experiments-2026-12-19-tessera-ab-workspaces-pair-large-targeted-r3--\\session-890e6d3f-ace0-4059-b4df-ed80887a5b11\\session.v4.jsonl.zstd",
+      "answerOk": true,
+      "finalReason": "completed",
+      "finalText": "ANSWER: f28bc582a09bb9ce",
+      "durationMs": 38250,
+      "exitStatus": 0,
+      "usage": {
+        "input": 33991,
+        "cacheRead": 168704,
+        "output": 654,
+        "total": 203349,
+        "count": 7,
+        "cost": 0.005997161999999999
+      },
+      "byClass": {
+        "offPeak": {
+          "input": 33991,
+          "cacheRead": 168704,
+          "output": 654,
+          "count": 7,
+          "cost": 0.005997161999999999
+        },
+        "peak": {
+          "input": 0,
+          "cacheRead": 0,
+          "output": 0,
+          "count": 0,
+          "cost": 0
+        }
+      },
+      "toolCalls": [
+        {
+          "name": "pwsh",
+          "command": "Get-Content -Raw .exp/big-large.txt",
+          "description": "Read large experiment file contents",
+          "step": 1
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-1'",
+          "description": "Acknowledge step one",
+          "step": 2
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-2'",
+          "description": "Acknowledge step two",
+          "step": 3
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-3'",
+          "description": "Acknowledge step three",
+          "step": 4
+        },
+        {
+          "name": "pwsh",
+          "command": "Write-Output 'ack-4'",
+          "description": "Acknowledge step four",
+          "step": 5
+        },
+        {
+          "name": "grep",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "bigResult": {
+        "chars": 49931,
+        "pointer": false,
+        "spill": true,
+        "targetPresent": false,
+        "preview": "W-0601 value=3ea111fecabca4e0 ROW-0602 value=83b4ca529f0bfb87 ROW-0603 value=ed015c37cd27e157 ROW-0604 value=e71a237500057ba4 ROW-0605 value=a8e90f4e7908dbb7 RO"
+      },
+      "extraCalls": [
+        {
+          "name": "grep",
+          "command": "",
+          "description": "",
+          "step": 6
+        }
+      ],
+      "counts": {
+        "input": 33991,
+        "cacheRead": 168704,
+        "output": 654,
+        "total": 203349,
+        "count": 7,
+        "cost": 0.005997161999999999,
+        "bigCalls": 1,
+        "fillers": 4,
+        "recoveryCalls": 1,
+        "directReReads": 0,
+        "pointerNotice": false,
+        "spillNotice": true,
+        "extraCalls": 1
+      },
+      "validity": {
+        "bigCommandOnce": true,
+        "fillersAll": true,
+        "answerOk": true,
+        "noDirectReRead": true,
+        "cleanExit": true,
+        "noPointer": true
+      },
+      "ledger": null
+    }
+  },
+  "savings": {
+    "offCost": 0.005997161999999999,
+    "onCost": 0.001133304,
+    "savedUsd": 0.004863857999999999,
+    "savedPct": 81.10266155891736,
+    "offTokens": 203349,
+    "onTokens": 62923,
+    "tokenSaved": 140426,
+    "offInput": 33991,
+    "onInput": 3944,
+    "offCacheRead": 168704,
+    "onCacheRead": 58368,
+    "offOutput": 654,
+    "onOutput": 611
+  }
+}

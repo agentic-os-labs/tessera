@@ -1,7 +1,0 @@
-Tessera service CLI output (node packages/service/lib/cli.js, TESSERA_PORT=8797, TESSERA_HOST=127.0.0.1, TESSERA_TOKEN=<test token; value omitted>):
-Tessera service listening on http://127.0.0.1:8797
-  health: http://127.0.0.1:8797/health
-  ops:    POST http://127.0.0.1:8797/v1/ops/{operation}  (or POST http://127.0.0.1:8797/v1/ops with {"op","input"})
-  backend: in-memory (no runner; analyze returns 503 RUNNER_UNAVAILABLE)
-
-GET /health -> {"ok":true,"service":"tessera","apiVersion":1}

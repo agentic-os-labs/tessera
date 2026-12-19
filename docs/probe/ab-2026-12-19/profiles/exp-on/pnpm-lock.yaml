@@ -1,0 +1,24 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: false
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@agenticos/tessera-dsh':
+        specifier: file:C:/Workspace/agenticos/.dsh/releases/agenticos-tessera-dsh-0.1.0.tgz
+        version: file:../../../../../releases/agenticos-tessera-dsh-0.1.0.tgz
+
+packages:
+
+  '@agenticos/tessera-dsh@file:../../../../../releases/agenticos-tessera-dsh-0.1.0.tgz':
+    resolution: {integrity: sha512-K9OuHFGbGfxpn+pdWQE94Iv/MwXJtjUK7XK5PTRa//a/YKj0BM7VXEIxQIuFp16tImjuvSBoa8dz/RHM6AAiAw==, tarball: file:../../../../../releases/agenticos-tessera-dsh-0.1.0.tgz}
+    version: 0.1.0
+    engines: {dsh: ^0.3.0-rc.3}
+
+snapshots:
+
+  '@agenticos/tessera-dsh@file:../../../../../releases/agenticos-tessera-dsh-0.1.0.tgz': {}

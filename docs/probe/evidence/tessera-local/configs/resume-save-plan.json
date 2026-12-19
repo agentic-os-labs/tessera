@@ -1,4 +1,0 @@
-[
-  {"tool":"ctx_resume","args":{"action":"save","title":"walk checkpoint","items":[{"kind":"goal","text":"WALK-TL-04-RESUME-MARKER continue the local build"},{"kind":"next-step","text":"Verify the resume note"}]}},
-  {"text":"resume saved"}
-]

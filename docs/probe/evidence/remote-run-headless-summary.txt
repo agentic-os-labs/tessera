@@ -1,7 +1,0 @@
-[session] {"type":"session","sessionId":"session-1014c805-49b7-403e-b043-152f328511fb","cwd":"C:\\Users\\TomSebastian\\AppData\\Local\\Temp\\tessera-dsh-probe\\workspace"}
-[tool_call] tool=tessera_probe input={"message":"remote hello from dsh probe","padChars":60000}
-[tool_result] callId=call_chatcmpl-probe-1 status=completed resultLen=8192 truncated=True
-[tool_call] tool=tessera_probe_report input={"limit":40}
-[tool_result] callId=call_chatcmpl-probe-2 status=completed resultLen=2260 truncated=
-[text] {"type":"text","text":"Probe complete. I called tessera_probe and tessera_probe_report."}
-[final] {"type":"final","sessionId":"session-1014c805-49b7-403e-b043-152f328511fb","reason":{"kind":"completed"},"text":"Probe complete. I called tessera_probe and tessera_probe_report."}

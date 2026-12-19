@@ -1,0 +1,30 @@
+# Isolated A/B overlay: real OpenGateway provider, same model as the desktop profile.
+# Applied only to temporary test profiles under the experiment DSH_HOME.
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      opengateway:
+        displayName: OpenGateway
+        apiKeyEnv: OPENGATEWAY_API_KEY
+        api: openai-completions
+        baseURL: https://apis.opengateway.ai/v1/
+        models:
+          - id: deepseek/deepseek-v4.1-flash-eco
+            name: deepseek/deepseek-v4.1-flash-eco
+            contextWindow: 1000000
+            maxTokens: 65536
+            input:
+              - text
+              - image
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: opengateway
+    model: deepseek/deepseek-v4.1-flash-eco
+- id: session-title-llm
+  name: "@deepseek-ai/dsh-session-title-first-prompt-llm"
+  disabled: true
+- id: session-title
+  name: "@deepseek-ai/dsh-session-title"
+  disabled: true
