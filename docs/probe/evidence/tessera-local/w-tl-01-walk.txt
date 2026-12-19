@@ -1,4 +1,4 @@
-﻿{
+{
   "firstOpen": {
     "created": true,
     "bytes": 60000,
