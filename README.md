@@ -2,30 +2,35 @@
 
 **Tessera** is the context and memory layer of **Agentic OS**: a harness-neutral engine that captures durable artifacts, makes them searchable, keeps evidence-linked session checkpoints, and is designed to become a shared cloud service.
 
-This repository started in **Phase 0** — contracts, the first DSH feasibility probe, and a minimal remote-transport smoke — and now includes the **Phase 1 durable local store** (`@agenticos/tessera-store-sqlite`, SQLite + FTS5 + immutable content files behind the core ports). It is not a finished product yet: the DSH plugin is still the Phase 0 probe, and Gate G0's owner-only hosted cloud smoke (`OPS-01`) remains open. The current build plan lives in the Agentic OS design docs (`docs/2026-12-18/2026-12-18-tessera-build-plan-v3.md` in the `agenticos` workspace).
+The repository now spans **Phase 2 (Tessera Local)** on top of the Phase 1 durable store:
 
-The probe follow-up rows P-01…P-07 were **live-walked on DSH 0.3.0-rc.4** from merged `main` `ddc2875` and all seven walks PASS (W-P01…W-P07; raw evidence in [`docs/probe/evidence/followup-rc4/`](docs/probe/evidence/followup-rc4/README.md)); the full merged gate reproduced 77 tests and a 107,855-byte DSH bundle. **Gate G0 is not yet fully signed off solely because of the owner-only hosted cloud deployment smoke (`OPS-01`).** Known limits: mock LLM only (no real provider call), `clear`/`compact` have no emitting path in installed rc.4, no cross-process resume-note dedupe, no confined `ctx_execute` runner, PTC program `value` source-confirmed only, and the Phase 0 DSH probe still uses the in-memory reference (the durable local store is now available behind the same core ports for the production adapter).
+- **`@agenticos/tessera-store-sqlite`** — production local store: SQLite + FTS5 + immutable content files behind the core ports (migrations, transactions, repair/rebuild, diagnostics, measured baseline).
+- **`@agenticos/tessera-dsh`** — production DSH adapter (Phase 2 / TL-03): default tools `ctx_search`, `ctx_get`, `ctx_resume` (pointer recovery and session checkpoints), opt-in admin tools `ctx_stats`/`ctx_doctor`/`ctx_purge`, automatic capture + bounded pointer replacement after verified storage, checkpoint-derived resume notes via `Agent.inject`, honest usage/retrieval ledger facts, workspace mapping, local SQLite (default) and remote-service modes, fail-open capture/resume, and self-contained packaging. `ctx_execute` is absent (`execToolEnabled:true` refused).
 
-- **[Phase 0 report — Gate G0](docs/phase0-report.md)**: what is verified, what is still open, and the next decisions.
-- **[DSH probe findings](docs/probe/dsh-probe-findings.md)**: live evidence for hook order, DSH spill, PTC and remote mode, plus the rc.4 follow-up walks.
-- **[Architecture](docs/architecture.md)**: package boundaries, domain model and Phase 0 decisions.
+The adapter lane's scoped gates are green (typecheck, **132 tests**, 278,900-byte self-contained bundle, boundary OK; triple-review should-fix delta applied — see [`packages/dsh/README.md`](packages/dsh/README.md) and [`docs/dsh-adapter.md`](docs/dsh-adapter.md)). **Coordinator live walks W-TL-02…W-TL-05 on isolated/regular DSH profiles and release metadata (TL-04) are pending after merge**; nothing in this tree claims live DSH verification for the production adapter yet. Gate G0's only open item remains the owner-only hosted cloud deployment smoke (`OPS-01`), which Tessera Local does not require.
+
+- **[DSH adapter contract & decisions](docs/dsh-adapter.md)**: production adapter surface, capture/replacement state machine, resume notes, ledger/accounting contract, decisions L1–L15, verification evidence and coordinator walk recipes.
+- **[DSH adapter README](packages/dsh/README.md)**: tools, full configuration table/defaults, data location/privacy, capture/resume behavior, failure policy, known limits.
+- **[Architecture](docs/architecture.md)**: package boundaries, domain model, store and adapter decisions.
+- **[Phase 0 report — Gate G0](docs/phase0-report.md)** and **[DSH probe findings](docs/probe/dsh-probe-findings.md)**: historical Phase 0 evidence (the probe tools/observation surface is removed from production; see the probe-history note in the adapter README).
 
 ## Packages
 
 | Package | Role |
 |---|---|
-| `@agenticos/tessera-core` | Harness-neutral model, operations and ports. No DSH, SQLite or cloud-provider imports. Includes a minimal in-memory reference implementation for Phase 0. |
+| `@agenticos/tessera-core` | Harness-neutral model, operations and ports. No DSH, SQLite or cloud-provider imports. Includes a minimal in-memory reference implementation for contract fixtures/tests. |
 | `@agenticos/tessera-store-sqlite` | Production local store (Phase 1 / TL-01): SQLite + FTS5 + immutable content files behind all core ports, with migrations, atomic ingest/checkpoint/purge via an optional core transaction seam, repair/rebuild, diagnostics and a performance baseline. Uses Node built-in `node:sqlite`; no new runtime dependencies. |
 | `@agenticos/tessera-client` | Remote implementation of the `Tessera` operations over a versioned JSON API. |
 | `@agenticos/tessera-service` | Minimal HTTP service that exposes the core operations; Phase 0 smoke only, auth/workspace policy is a stub. |
-| `@agenticos/tessera-dsh` | DeepSeek Harness probe bundle (Phase 0, 0.3.0 line): tools, observe-only hooks plus config-gated result replacement (bounded pointer after ingest) and resume-note injection, local in-memory mode and remote-service mode, DSH state-directory default. Live-walked on DSH 0.3.0-rc.4 (W-P01…W-P07). No execution tool (P-04 disabled-by-default). Not yet the production adapter. |
+| `@agenticos/tessera-dsh` | Production DeepSeek Harness adapter (Phase 2 / TL-03, DSH 0.3.0 line, `engines.dsh: ^0.3.0-rc.3`): real tools, automatic capture + verified bounded pointer replacement, resume notes, workspace mapping, ledger facts, local SQLite store under `<DSH_HOME>/data/tessera-dsh` and optional remote mode. Self-contained bundle inlining core + store-sqlite + client (no workspace runtime import; `node:sqlite` builtin). No `ctx_execute` (disabled-by-default; privileged opt-in refused). |
 
 ## Ground rules
 
 - **Cloud-shaped from day one.** Core operations are asynchronous, explicitly scoped and transport-neutral. An in-process core and a remote client implement the same interface.
 - **One core, many edges.** DSH is the first harness adapter. Storage and transport are replaceable behind ports.
-- **Workspace artifacts are shared; session checkpoints are private by default.** Provenance travels with every artifact.
-- **No silent loss.** A pointer is returned only after content is committed and searchable. A failed ingest leaves the caller's normal result intact.
+- **Workspace artifacts are shared; session checkpoints are private by default.** Provenance travels with every artifact; every core call receives explicit `{workspaceId, sessionId, principalId}` (no ambient cwd/process state).
+- **No silent loss.** A pointer is returned only after content is committed, searchable and read back exactly. A failed ingest/verification leaves the caller's normal result intact. Checkpoint saves are optimistic-revision-checked (no silent lost update).
+- **Honest accounting.** Estimated avoided/retrieval tokens are kept separate from provider-reported actual usage; estimates are never labelled as actual usage.
 
 ## Development
 
@@ -36,16 +41,19 @@ pnpm typecheck
 pnpm test
 ```
 
-`pnpm test` builds first so the workspace packages can resolve the core's emitted `lib/`; the build is ordered topologically (core → service/client/dsh).
+`pnpm test` builds first so the workspace packages can resolve the emitted `lib/`; the build is ordered topologically (core → service/client/dsh). The boundary check (`node scripts/check-boundary.mjs`) fails if `packages/core` imports host, database or cloud-provider code or gains a forbidden dependency.
 
-The boundary check (`node scripts/check-boundary.mjs`) fails if `packages/core` imports host, database or cloud-provider code or gains a forbidden dependency.
-
-The local store's own gates (they build the core first, so each runs standalone):
+Scoped gates (each runs standalone; the DSH package builds core/store/client first only when their `lib/` outputs are missing):
 
 ```sh
 pnpm --filter @agenticos/tessera-store-sqlite typecheck
 pnpm --filter @agenticos/tessera-store-sqlite test
 pnpm --filter @agenticos/tessera-store-sqlite build
+
+pnpm --filter @agenticos/tessera-dsh typecheck
+pnpm --filter @agenticos/tessera-dsh test
+pnpm --filter @agenticos/tessera-dsh build
+node scripts/check-boundary.mjs
 ```
 
-See [`packages/store-sqlite/README.md`](packages/store-sqlite/README.md) for the store API, data layout, migrations, transaction/atomicity semantics, search/chunking policy, repair/recovery and measured performance.
+See [`packages/store-sqlite/README.md`](packages/store-sqlite/README.md) for the store API, data layout, migrations, transaction/atomicity semantics, search/chunking policy, repair/recovery and measured performance, and [`packages/dsh/README.md`](packages/dsh/README.md) + [`docs/dsh-adapter.md`](docs/dsh-adapter.md) for the production DSH adapter.

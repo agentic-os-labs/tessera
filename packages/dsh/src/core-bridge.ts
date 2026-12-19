@@ -1,273 +1,407 @@
 /**
- * The bridge to Tessera. Two interchangeable implementations of the same
- * `Tessera` operation contract are bundled into the DSH plugin output:
+ * Bridge to Tessera. Two interchangeable implementations of the same `Tessera`
+ * operation contract are bundled into the DSH plugin output:
  *
- * - local (default): the in-memory reference core;
+ * - local (default): `createSqliteTessera({ dataDir })` from
+ *   `@agenticos/tessera-store-sqlite` under `<DSH_HOME>/data/tessera-dsh`;
  * - remote: `createRemoteTessera` from `@agenticos/tessera-client`, talking to
  *   the versioned HTTP service at `remoteUrl` with `remoteToken`.
  *
- * Importing real symbols from both `@agenticos/tessera-core` and
- * `@agenticos/tessera-client` is what makes the DSH bundle a genuine consumer
- * of those packages; esbuild inlines the compiled libraries into
- * lib/index.js, so the installed bundle needs no workspace link or published
- * package at runtime.
+ * Failure policy (dsh-recon §6.3):
+ * - A local store-open failure does NOT fail plugin activation: the bridge enters
+ *   a degraded state, tools return typed `UNAVAILABLE` failures with the stored
+ *   error, hooks no-op, and `ctx_doctor` reports `ok:false` with the reason.
+ * - Remote client construction errors (invalid URL, missing token) are
+ *   configuration mistakes and fail activation before any tool/listener exists.
+ *   Remote unreachability is handled per call (tools fail visibly, capture/resume
+ *   fail open).
+ * - Every operation is tracked in-flight; `close()` sets a closing flag so new
+ *   operations reject with retryable `UNAVAILABLE`, drains in-flight work with a
+ *   bound, then closes the local store (whose own `close()` drains `tessera.*`).
+ *   `close()` is idempotent and never rejects; `closeError` records a failure.
  */
 import {
-  createInMemoryTessera,
-  TesseraError,
   TESSERA_API_VERSION,
   TESSERA_MODEL_VERSION,
-  type InMemoryTessera,
+  type AnalysisRequest,
+  type AnalysisResult,
+  type ArtifactContent,
+  type ArtifactRef,
+  type BackendDescription,
+  type Checkpoint,
+  type CheckpointInput,
+  type ContentRange,
+  type DoctorReport,
+  type IngestInput,
+  type IngestResult,
+  type LedgerEntry,
+  type LedgerEntryInput,
+  type PurgeReport,
+  type PurgeRequest,
+  type SearchRequest,
+  type SearchResult,
+  type SessionScope,
+  type StatsQuery,
+  type StatsReport,
   type Tessera,
 } from '@agenticos/tessera-core';
 import { createRemoteTessera } from '@agenticos/tessera-client';
-import { errorText } from './content.js';
-
-/** Workspace used by the probe's ingest and search. */
-export const PROBE_WORKSPACE_ID = 'ws_dsh_probe';
+import {
+  createSqliteTessera,
+  type SqliteTesseraHandle,
+  type StoreDiagnostics,
+  type StorePaths,
+} from '@agenticos/tessera-store-sqlite';
+import { AdapterError, errorFields, errorMessage } from './errors.js';
 
 export type CoreMode = 'local' | 'remote';
 
-export interface RemoteCoreOptions {
-  /** Absolute service base URL, e.g. `http://127.0.0.1:8797` (no token in the URL). */
-  url: string;
-  /** Bearer token sent on every service request. Never recorded in observations. */
-  token: string;
-  /** Optional per-request timeout in milliseconds (client default: 30000). */
-  timeoutMs?: number;
+export interface LocalBridgeOptions {
+  /** Absolute local store directory (the adapter resolves config/env/default before opening). */
+  readonly dataDir: string;
+}
+
+export interface RemoteBridgeOptions {
+  /** Normalized absolute http(s) service URL (no credentials/query/fragment). */
+  readonly url: string;
+  /** Bearer token. Never recorded in diagnostics, ledger or tool output. */
+  readonly token: string;
+  /** Per-request timeout in milliseconds. */
+  readonly timeoutMs: number;
 }
 
 export interface CoreBridgeOptions {
-  /** Omit for the default in-memory core; supply to call the remote service. */
-  remote?: RemoteCoreOptions;
+  readonly local?: LocalBridgeOptions;
+  readonly remote?: RemoteBridgeOptions;
 }
 
-export interface CoreProbeResult {
-  apiVersion: number;
-  modelVersion: number;
-  mode: CoreMode;
-  remoteUrl: string;
-  workspaceId: string;
-  artifactId: string;
-  created: boolean;
-  searchable: boolean;
-  searchHits: number;
+/** Recorded local store-open failure; `null` when the store opened (or remote mode). */
+export interface DegradedInfo {
+  readonly reason: 'store-open-failed';
+  readonly message: string;
+  readonly errorName: string;
+  readonly errorCode: string;
+  readonly retryable: boolean;
 }
 
-/** Result of capturing one complete tool result as a Tessera artifact. */
-export interface ResultCaptureResult {
-  apiVersion: number;
-  modelVersion: number;
-  mode: CoreMode;
-  remoteUrl: string;
-  workspaceId: string;
-  artifactId: string;
-  created: boolean;
-  deduplicated: boolean;
-  /** Whether the ingest reported the artifact as searchable. */
-  searchable: boolean;
-  /** Whether a read-back `get` matched the ingested text blocks exactly. */
-  recovered: boolean;
-  /** Characters read back from the stored artifact (0 when recovery failed). */
-  recoveredChars: number;
-  /** Text blocks read back from the stored artifact (0 when recovery failed). */
-  recoveredBlocks: number;
-  /** Read-back failure message; empty when recovery succeeded. */
-  recoveryError: string;
-  /** Typed read-back failure name (`TesseraError` for remote timeouts/auth); empty when none. */
-  recoveryErrorName: string;
-  /** Typed read-back failure code (`FORBIDDEN`, `UNAVAILABLE`, ...); empty when none. */
-  recoveryErrorCode: string;
-  /** Whether the typed read-back failure is retryable. */
-  recoveryRetryable: boolean;
-}
-
-export interface ResultCaptureInput {
-  /** Complete text blocks of one successful text-only tool result, in order. */
-  blocks: readonly string[];
-  sessionId: string;
-  callId: string;
-  /** Tool whose result is being captured; recorded as the Tessera source name. */
-  toolName: string;
-}
-
-/** Typed failure fields safe to record for a thrown core/client error. */
-export interface CoreErrorFields {
-  errorName: string;
-  errorCode?: string;
-  retryable?: boolean;
-}
-
-/**
- * Describe a thrown core/client error for observations. Remote auth/network
- * failures arrive as `TesseraError` from `createRemoteTessera`; the typed code
- * and retryability are preserved rather than flattened to a string.
- */
-export function coreErrorFields(error: unknown): CoreErrorFields {
-  try {
-    if (error instanceof TesseraError) {
-      return { errorName: error.name, errorCode: error.code, retryable: error.retryable };
-    }
-    if (error instanceof Error && typeof error.name === 'string' && error.name.length > 0) {
-      return { errorName: error.name };
-    }
-  } catch {
-    // Fall through to the generic name; describing an error must never throw.
-  }
-  return { errorName: 'Error' };
+export interface StoreDiagnosticsResult {
+  readonly available: boolean;
+  readonly diagnostics?: StoreDiagnostics;
+  readonly errorCode?: string;
+  readonly errorMessage?: string;
 }
 
 export interface CoreBridge {
   readonly mode: CoreMode;
-  /** Display-safe service URL for remote mode; empty in local mode. Never includes credentials. */
+  /** Sanitized remote service URL; empty in local mode. */
   readonly remoteUrl: string;
-  readonly apiVersion: typeof TESSERA_API_VERSION;
-  readonly modelVersion: typeof TESSERA_MODEL_VERSION;
-  /** Ingest one text block and search for it through the selected implementation. */
-  exercise(input: { text: string; sessionId: string; callId: string }): Promise<CoreProbeResult>;
-  /**
-   * Ingest the complete text of one successful tool result into the selected
-   * implementation, then read it back with `get` and report whether the stored
-   * blocks match exactly. A thrown error leaves nothing to point at.
-   */
-  captureText(input: ResultCaptureInput): Promise<ResultCaptureResult>;
+  /** Absolute local store directory; empty in remote mode. */
+  readonly dataDir: string;
+  readonly apiVersion: number;
+  readonly modelVersion: number;
+  /** Guarded Tessera facade: closing/degraded guards + in-flight tracking. */
+  readonly tessera: Tessera;
+  readonly degraded: DegradedInfo | null;
+  readonly closing: boolean;
+  readonly closed: boolean;
+  /** Set when `close()` failed or timed out (close itself resolves). */
+  readonly closeError: string | null;
+  readonly backend: BackendDescription | null;
+  readonly paths: StorePaths | null;
+  /** Core doctor report; degrades to `ok:false` instead of throwing. */
+  doctorReport(): Promise<DoctorReport>;
+  /** Local store diagnostics (async, queued); never throws. */
+  storeDiagnostics(): Promise<StoreDiagnosticsResult>;
+  /** Drain tracked in-flight operations (used by close and tests). */
+  flush(): Promise<void>;
+  /** Idempotent, bounded, never-rejecting shutdown. */
   close(): Promise<void>;
 }
 
-/**
- * Strip userinfo and query/fragment from a configured URL before recording it.
- * The token is a separate option and is never part of any recorded URL.
- */
+/** Strip userinfo, query and fragment from a URL before recording it; never echoes an unparsable value. */
 export function displayRemoteUrl(raw: string): string {
-  const trimmed = raw.trim();
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (trimmed.length === 0) return '';
   try {
     const parsed = new URL(trimmed);
     const path = parsed.pathname.replace(/\/+$/, '');
     return `${parsed.origin}${path}`;
   } catch {
-    return trimmed;
+    return '';
   }
 }
 
-export function createCoreBridge(options: CoreBridgeOptions = {}): CoreBridge {
-  const remote = options.remote;
-  let local: InMemoryTessera | undefined;
-  let tessera: Tessera;
-  if (remote === undefined) {
-    local = createInMemoryTessera();
-    tessera = local.tessera;
-  } else {
-    // Validate and construct through the real remote client; a malformed URL
-    // or empty token throws TesseraError from createRemoteTessera.
-    tessera = createRemoteTessera({
-      baseUrl: remote.url,
-      token: remote.token,
-      ...(remote.timeoutMs === undefined ? {} : { timeoutMs: remote.timeoutMs }),
-    });
+interface BridgeState {
+  closing: boolean;
+  closed: boolean;
+  closePromise: Promise<void> | null;
+  closeError: string | null;
+  readonly inFlight: Set<Promise<unknown>>;
+}
+
+async function settleBounded<T>(promise: Promise<T>, ms: number): Promise<T | 'timeout'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), ms);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
-  const mode: CoreMode = remote === undefined ? 'local' : 'remote';
-  const remoteUrl = remote === undefined ? '' : displayRemoteUrl(remote.url);
+}
+
+const DEFAULT_DRAIN_MS = 2_000;
+const DEFAULT_STORE_CLOSE_MS = 3_000;
+
+function createGuardedTessera(
+  mode: CoreMode,
+  base: Tessera | null,
+  state: BridgeState,
+  getDegraded: () => DegradedInfo | null,
+): Tessera {
+  const guard = <T>(op: string, run: (impl: Tessera) => Promise<T>): Promise<T> => {
+    if (state.closing) {
+      return Promise.reject(new AdapterError('UNAVAILABLE', `tessera-dsh is shutting down; operation "${op}" was rejected`));
+    }
+    if (base === null) {
+      const degraded = getDegraded();
+      return Promise.reject(new AdapterError(
+        'UNAVAILABLE',
+        `local Tessera store is unavailable (${degraded?.errorCode ?? 'UNAVAILABLE'}): ${degraded?.message ?? 'store did not open'}`,
+      ));
+    }
+    let promise: Promise<T>;
+    try {
+      promise = Promise.resolve(run(base));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    let tracked: Promise<T>;
+    tracked = promise.finally(() => {
+      state.inFlight.delete(tracked);
+    });
+    state.inFlight.add(tracked);
+    return tracked;
+  };
+  void mode;
   return {
-    mode,
-    remoteUrl,
-    apiVersion: TESSERA_API_VERSION,
-    modelVersion: TESSERA_MODEL_VERSION,
-    async exercise(input) {
-      const ingest = await tessera.ingest({
-        workspaceId: PROBE_WORKSPACE_ID,
-        sessionId: input.sessionId,
-        principalId: 'dsh_probe',
-        source: {
-          kind: 'tool',
-          name: 'tessera_probe',
-          ...(input.callId.length > 0 ? { callId: input.callId } : {}),
-        },
-        content: [{ kind: 'text', text: input.text }],
-      });
-      const search = await tessera.search({
-        workspaceId: PROBE_WORKSPACE_ID,
-        query: input.text,
-        limit: 5,
-      });
-      return {
-        apiVersion: TESSERA_API_VERSION,
-        modelVersion: TESSERA_MODEL_VERSION,
-        mode,
-        remoteUrl,
-        workspaceId: PROBE_WORKSPACE_ID,
-        artifactId: ingest.artifact.id,
-        created: ingest.created,
-        searchable: ingest.searchable,
-        searchHits: search.hits.length,
-      };
-    },
-    async captureText(input) {
-      const content = input.blocks.map((text) => ({ kind: 'text' as const, text }));
-      const ingest = await tessera.ingest({
-        workspaceId: PROBE_WORKSPACE_ID,
-        sessionId: input.sessionId,
-        principalId: 'dsh_probe',
-        source: {
-          kind: 'tool',
-          name: input.toolName.length > 0 ? input.toolName : 'tool',
-          ...(input.callId.length > 0 ? { callId: input.callId } : {}),
-        },
-        content,
-      });
-      let recovered = false;
-      let recoveredChars = 0;
-      let recoveredBlocks = 0;
-      let recoveryError = '';
-      let recoveryErrorName = '';
-      let recoveryErrorCode = '';
-      let recoveryRetryable = false;
-      if (ingest.searchable) {
-        try {
-          const fetched = await tessera.get({ workspaceId: PROBE_WORKSPACE_ID, artifactId: ingest.artifact.id });
-          const textBlocks = fetched.blocks.filter(
-            (block): block is { kind: 'text'; text: string } => block.kind === 'text',
-          );
-          recoveredBlocks = textBlocks.length;
-          recoveredChars = textBlocks.reduce((total, block) => total + block.text.length, 0);
-          recovered = textBlocks.length === input.blocks.length
-            && textBlocks.every((block, index) => block.text === input.blocks[index]);
-          if (!recovered) recoveryError = 'read-back content did not match the ingested text blocks';
-        } catch (error) {
-          // Recovery verification is best-effort evidence; the caller fails open,
-          // but the typed failure fields are preserved rather than swallowed.
-          recovered = false;
-          recoveryError = errorText(error);
-          try {
-            const fields = coreErrorFields(error);
-            recoveryErrorName = fields.errorName;
-            recoveryErrorCode = fields.errorCode ?? '';
-            recoveryRetryable = fields.retryable === true;
-          } catch {
-            recoveryErrorName = 'Error';
+    ingest: (input: IngestInput): Promise<IngestResult> => guard('ingest', (impl) => impl.ingest(input)),
+    get: (ref: ArtifactRef, range?: ContentRange): Promise<ArtifactContent> =>
+      guard('get', (impl) => impl.get(ref, range)),
+    search: (request: SearchRequest): Promise<SearchResult> => guard('search', (impl) => impl.search(request)),
+    saveCheckpoint: (input: CheckpointInput): Promise<Checkpoint> =>
+      guard('saveCheckpoint', (impl) => impl.saveCheckpoint(input)),
+    loadCheckpoint: (scope: SessionScope): Promise<Checkpoint | null> =>
+      guard('loadCheckpoint', (impl) => impl.loadCheckpoint(scope)),
+    record: (entry: LedgerEntryInput): Promise<LedgerEntry> => guard('record', (impl) => impl.record(entry)),
+    stats: (query: StatsQuery): Promise<StatsReport> => guard('stats', (impl) => impl.stats(query)),
+    doctor: (): Promise<DoctorReport> => guard('doctor', (impl) => impl.doctor()),
+    purge: (request: PurgeRequest): Promise<PurgeReport> => guard('purge', (impl) => impl.purge(request)),
+    analyze: (request: AnalysisRequest): Promise<AnalysisResult> => guard('analyze', (impl) => impl.analyze(request)),
+  };
+}
+
+function makeClose(state: BridgeState, closeStore: () => Promise<void>): () => Promise<void> {
+  return (): Promise<void> => {
+    if (state.closePromise !== null) return state.closePromise;
+    state.closing = true;
+    state.closePromise = (async () => {
+      try {
+        const pending = [...state.inFlight];
+        if (pending.length > 0) {
+          const drained = await settleBounded(Promise.allSettled(pending), DEFAULT_DRAIN_MS);
+          if (drained === 'timeout') {
+            state.closeError = `in-flight operations did not settle within ${DEFAULT_DRAIN_MS} ms`;
           }
         }
+        const storeClose = closeStore().then(
+          () => null as string | null,
+          (error: unknown) => errorMessage(error),
+        );
+        const outcome = await settleBounded(storeClose, DEFAULT_STORE_CLOSE_MS);
+        if (outcome === 'timeout') {
+          state.closeError = `store close did not settle within ${DEFAULT_STORE_CLOSE_MS} ms`;
+          void storeClose.catch(() => undefined);
+        } else if (outcome !== null) {
+          state.closeError = outcome;
+        }
+        state.closed = true;
+      } catch (error) {
+        state.closeError = errorMessage(error);
       }
-      return {
-        apiVersion: TESSERA_API_VERSION,
-        modelVersion: TESSERA_MODEL_VERSION,
-        mode,
-        remoteUrl,
-        workspaceId: PROBE_WORKSPACE_ID,
-        artifactId: ingest.artifact.id,
-        created: ingest.created,
-        deduplicated: ingest.deduplicated,
-        searchable: ingest.searchable,
-        recovered,
-        recoveredChars,
-        recoveredBlocks,
-        recoveryError,
-        recoveryErrorName,
-        recoveryErrorCode,
-        recoveryRetryable,
-      };
-    },
-    async close() {
-      await local?.close();
-    },
+    })();
+    return state.closePromise;
   };
+}
+
+function createLocalBridge(dataDir: string): CoreBridge {
+  let handle: SqliteTesseraHandle | null = null;
+  let degraded: DegradedInfo | null = null;
+  try {
+    handle = createSqliteTessera({ dataDir });
+  } catch (error) {
+    const fields = errorFields(error);
+    degraded = {
+      reason: 'store-open-failed',
+      message: errorMessage(error),
+      errorName: fields.errorName,
+      errorCode: fields.errorCode ?? 'UNAVAILABLE',
+      retryable: fields.retryable === true,
+    };
+  }
+  const state: BridgeState = { closing: false, closed: false, closePromise: null, closeError: null, inFlight: new Set() };
+  const openHandle = handle;
+  const base: Tessera | null = openHandle === null ? null : openHandle.tessera;
+  const tessera = createGuardedTessera('local', base, state, () => degraded);
+  const close = makeClose(state, async () => {
+    if (openHandle !== null) await openHandle.close();
+  });
+
+  return {
+    mode: 'local',
+    remoteUrl: '',
+    dataDir,
+    apiVersion: TESSERA_API_VERSION,
+    modelVersion: TESSERA_MODEL_VERSION,
+    tessera,
+    degraded,
+    get closing() {
+      return state.closing;
+    },
+    get closed() {
+      return state.closed;
+    },
+    get closeError() {
+      return state.closeError;
+    },
+    backend: openHandle?.describe() ?? null,
+    paths: openHandle?.paths ?? null,
+    async doctorReport(): Promise<DoctorReport> {
+      if (degraded !== null || openHandle === null) {
+        const info = degraded;
+        return {
+          ok: false,
+          service: 'tessera',
+          apiVersion: TESSERA_API_VERSION,
+          checks: [{
+            name: 'store',
+            ok: false,
+            detail: info === null
+              ? 'local store did not open'
+              : `${info.errorCode}: ${info.message}`,
+          }],
+        };
+      }
+      try {
+        return await tessera.doctor();
+      } catch (error) {
+        const fields = errorFields(error);
+        return {
+          ok: false,
+          service: 'tessera',
+          apiVersion: TESSERA_API_VERSION,
+          checks: [{ name: 'core-doctor', ok: false, detail: `${fields.errorCode ?? 'INTERNAL'}: ${errorMessage(error)}` }],
+        };
+      }
+    },
+    async storeDiagnostics(): Promise<StoreDiagnosticsResult> {
+      if (degraded !== null || openHandle === null) {
+        return {
+          available: false,
+          ...(degraded === null ? {} : { errorCode: degraded.errorCode }),
+          errorMessage: degraded?.message ?? 'local store did not open',
+        };
+      }
+      try {
+        const diagnostics = await openHandle.diagnostics();
+        return { available: true, diagnostics };
+      } catch (error) {
+        const fields = errorFields(error);
+        return { available: false, errorCode: fields.errorCode ?? 'INTERNAL', errorMessage: errorMessage(error) };
+      }
+    },
+    async flush(): Promise<void> {
+      while (state.inFlight.size > 0) {
+        const pending = [...state.inFlight];
+        await Promise.allSettled(pending);
+      }
+    },
+    close,
+  };
+}
+
+function createRemoteBridge(remote: RemoteBridgeOptions): CoreBridge {
+  let base: Tessera;
+  try {
+    base = createRemoteTessera({ baseUrl: remote.url, token: remote.token, timeoutMs: remote.timeoutMs });
+  } catch (error) {
+    // Configuration mistakes fail activation clearly; the message never includes the token.
+    const fields = errorFields(error);
+    throw new AdapterError(
+      'INVALID_ARGUMENT',
+      `remote mode could not be initialised (${fields.errorCode ?? 'INVALID_ARGUMENT'}): ${errorMessage(error)}`,
+    );
+  }
+  const state: BridgeState = { closing: false, closed: false, closePromise: null, closeError: null, inFlight: new Set() };
+  const tessera = createGuardedTessera('remote', base, state, () => null);
+  const close = makeClose(state, async () => undefined);
+
+  return {
+    mode: 'remote',
+    remoteUrl: displayRemoteUrl(remote.url),
+    dataDir: '',
+    apiVersion: TESSERA_API_VERSION,
+    modelVersion: TESSERA_MODEL_VERSION,
+    tessera,
+    degraded: null,
+    get closing() {
+      return state.closing;
+    },
+    get closed() {
+      return state.closed;
+    },
+    get closeError() {
+      return state.closeError;
+    },
+    backend: null,
+    paths: null,
+    async doctorReport(): Promise<DoctorReport> {
+      try {
+        return await tessera.doctor();
+      } catch (error) {
+        const fields = errorFields(error);
+        return {
+          ok: false,
+          service: 'tessera',
+          apiVersion: TESSERA_API_VERSION,
+          checks: [{ name: 'remote', ok: false, detail: `${fields.errorCode ?? 'INTERNAL'}: ${errorMessage(error)}` }],
+        };
+      }
+    },
+    async storeDiagnostics(): Promise<StoreDiagnosticsResult> {
+      return { available: false, errorMessage: 'remote mode: local store diagnostics are not applicable' };
+    },
+    async flush(): Promise<void> {
+      while (state.inFlight.size > 0) {
+        const pending = [...state.inFlight];
+        await Promise.allSettled(pending);
+      }
+    },
+    close,
+  };
+}
+
+/**
+ * Create the bridge. Local mode never throws for a store-open failure (it
+ * degrades); remote mode throws on invalid construction (an activation error).
+ */
+export function createCoreBridge(options: CoreBridgeOptions): CoreBridge {
+  if (options.remote !== undefined) return createRemoteBridge(options.remote);
+  const dataDir = options.local?.dataDir;
+  if (typeof dataDir !== 'string' || dataDir.trim().length === 0) {
+    throw new AdapterError('INVALID_ARGUMENT', 'local mode requires a non-empty absolute dataDir');
+  }
+  return createLocalBridge(dataDir);
 }

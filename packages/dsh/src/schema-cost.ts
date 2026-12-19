@@ -1,5 +1,5 @@
 /**
- * Token-cost measurement for the model-facing tool schemas this probe registers.
+ * Token-cost measurement for the model-facing tool schemas the adapter registers.
  *
  * DSH offers tools to the model through the projected schema surface
  * (`name`, `description`, `parameters`; output schemas and host metadata are not
@@ -7,8 +7,10 @@
  * UTF-8 bytes plus a conservative token estimate. The estimate follows the same
  * `bytes / 4` convention the Tessera core uses for its rough token field; it is
  * an estimate, never a tokenizer count. For the actual payload the coordinator
- * can compare, `scripts/mock-llm-server.mjs` records the same size fields from
- * the real `tools` array of each model request.
+ * can compare, the walk helper `scripts/mock-llm-server.mjs` records the same
+ * size fields from the real `tools` array of each model request. `apply`
+ * measures the registered set once and records it in the `plugin/apply`
+ * diagnostic and `ctx_doctor`; this is an estimate, never a tokenizer count.
  */
 
 /** Named estimation method reported beside every measurement. */
