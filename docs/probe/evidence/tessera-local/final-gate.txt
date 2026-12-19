@@ -1,0 +1,13 @@
+Final full gate — Tessera Local (run 2026-12-18-tessera-local)
+Code main: 95d96eb (adapter merge 17cd308, store merge 40f08bf, packaging merge 95d96eb)
+Evidence/doc commit: 89e2eda; later closure commits are docs-only.
+Date: 2026-12-18 (late ET) / 2026-12-19 UTC
+Command (repo root): pnpm build; pnpm typecheck; pnpm test (includes store-sqlite tests and boundary check)
+Result: BUILD_EXIT=0 TYPECHECK_EXIT=0 TEST_EXIT=0
+Tests: 276 total (core 31, service 9, store-sqlite 81, client 6, dsh 149)
+dsh suite: 12 files / 149 tests (packaging 13, package 10, tools 27, admin 12,
+capture 22, resume 15, usage 9, lifecycle 8, build 4, workspace 16,
+schema-cost 4, config 9)
+DSH bundle: lib/index.js 278,900 bytes; core 12 + store-sqlite 12 + client 2 modules
+inlined; node:sqlite builtin preserved; no @agenticos/@deepseek-ai runtime imports.
+Boundary check OK: core has no harness, database-engine, cloud-provider or model-vendor imports.

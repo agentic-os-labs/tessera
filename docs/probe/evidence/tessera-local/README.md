@@ -2,10 +2,10 @@
 
 Final coordinator evidence for the production DSH adapter, release packaging, and regular-profile install.
 
-- **Final Tessera main:** `95d96eb2777b01a9c71e0bda4b1b7e17ed33a362` (after store `40f08bf`, adapter `17cd308`, packaging `95d96eb`).
+- **Merged code main:** `95d96eb2777b01a9c71e0bda4b1b7e17ed33a362` (store `40f08bf`, adapter `17cd308`, packaging `95d96eb`). Evidence/doc commit `89e2eda`; any later commits for this run are docs-only closure. Final gate: `final-gate.txt`.
 - **Harness:** DSH **0.3.0-rc.4**, isolated `DSH_HOME` at `%TEMP%\tessera-dsh-local-final\dsh-home` for the walk profile; the regular desktop profile was changed only by the requested `plugin_manager install_bundle` of the verified `0.1.0` tarball.
 - **Model:** local mock LLM only (no real provider credentials, no external requests).
-- **Full merged gate (final main):** `pnpm build`, `pnpm typecheck`, `pnpm test` exit 0 — **276 tests** (core 31, service 9, store 81, client 6, dsh 149); boundary check OK; dsh bundle 278,900 bytes self-contained (core + store + client inlined; `node:sqlite` builtin).
+- **Full merged gate:** `pnpm build`, `pnpm typecheck`, `pnpm test` exit 0 — **276 tests** (core 31, service 9, store 81, client 6, dsh 149); boundary check OK; dsh bundle 278,900 bytes self-contained (core + store + client inlined; `node:sqlite` builtin).
 
 ## Walk index
 
@@ -22,7 +22,7 @@ Final coordinator evidence for the production DSH adapter, release packaging, an
 - `plugin_manager install_bundle` target `C:\Workspace\agenticos\.dsh\releases\agenticos-tessera-dsh-0.1.0.tgz` → `application: applied`, `enabled: true`, `changed: true`, bundle `@agenticos/tessera-dsh` version `0.1.0`, warnings `[]`.
 - Profile dependency now `file:C:/Workspace/agenticos/.dsh/releases/agenticos-tessera-dsh-0.1.0.tgz` (durable; not run scratch).
 - Installed package contains `docs/`, `lib/`, `locale/en.json`, `cordis.patch.yml`, `icon.svg`, `LICENSE`, `package.json`, `README.md`; version `0.1.0`.
-- Live `cordis_inspect` Tool list (request in the current desktop session) was automatically captured and replaced by a verified Tessera pointer; direct read of the stored artifact shows **70 tools**, including `ctx_search`, `ctx_get`, `ctx_resume`, and **not** `ctx_execute`, admin tools, or probe tools. This is the end-to-end install + capture + pointer proof in the real profile.
+- Live `cordis_inspect` Tool list was automatically captured and replaced by a verified Tessera pointer; direct read of the stored artifact shows **70 tools**, including `ctx_search`, `ctx_get`, `ctx_resume`, and **not** `ctx_execute`, admin tools, or probe tools. This is the end-to-end install + capture + pointer proof in the real profile.
 - Config row `include:tessera-dsh` exists via `Config.listConfigs` with `status: absent` (raw validation; no native Config schema).
 
 ## Not verified / residual limits
