@@ -71,29 +71,6 @@ export function measureContent(blocks: ContentBlock[]): ContentMetrics {
   };
 }
 
-export interface TextChunk {
-  text: string;
-  /** Unicode code point offset of this chunk inside the source text. */
-  start: number;
-  end: number;
-}
-
-/** Structure-light chunker for the Phase 0 reference; Phase 1 owns the production chunking policy. */
-export function chunkText(text: string, maxChars = 1200, overlap = 120): TextChunk[] {
-  const points = Array.from(text);
-  if (points.length === 0) return [];
-  if (points.length <= maxChars) return [{ text, start: 0, end: points.length }];
-  const safeOverlap = Math.min(Math.max(0, overlap), Math.max(0, maxChars - 1));
-  const step = Math.max(1, maxChars - safeOverlap);
-  const chunks: TextChunk[] = [];
-  for (let start = 0; start < points.length; start += step) {
-    const end = Math.min(points.length, start + maxChars);
-    chunks.push({ text: points.slice(start, end).join(''), start, end });
-    if (end === points.length) break;
-  }
-  return chunks;
-}
-
 export function approximateTokens(text: string): number {
   return Math.ceil(Array.from(text).length / 4);
 }
